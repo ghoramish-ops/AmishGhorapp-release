@@ -65,6 +65,33 @@ interface SupplierSnapshot {
   categories: string[];
 }
 
+interface MovementSnapshot {
+  id: string;
+  sku: string;
+  garmentName: string;
+  size: string;
+  type: string;
+  delta: number;
+  balanceAfter: number;
+  note: string;
+  createdAt: string;
+}
+
+interface PurchaseOrderSnapshot {
+  id: string;
+  poNumber: string;
+  supplierName: string;
+  sku: string;
+  garmentName: string;
+  size: string;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
+  status: string;
+  notes: string;
+  createdAt: string;
+}
+
 interface ShopSnapshot {
   shopName?: string;
   currency?: string;
@@ -73,6 +100,8 @@ interface ShopSnapshot {
   inventory: GarmentSnapshot[];
   payroll: PayrollSnapshot[];
   suppliers: SupplierSnapshot[];
+  movements?: MovementSnapshot[];
+  purchaseOrders?: PurchaseOrderSnapshot[];
 }
 
 interface ProposedAction {
@@ -203,6 +232,53 @@ const agentTools = [
         notes: { type: "string", description: "Brief justification or delivery note." },
       },
       required: ["supplierId", "supplierName", "garmentId", "garmentName", "sku", "size", "quantity", "unitCost"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "get_full_store_overview",
+    description:
+      "Get a live, high-level operational overview of the entire shop: total staff, today's attendance (present, on leave, half day), total garments inventory units, total retail valuation, low stock SKU count, zero-stock size count, total active payroll disbursement, and active supplier purchase orders count.",
+    parameters: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    type: "function" as const,
+    name: "get_stock_movements",
+    description:
+      "Inspect the audit trail of garment stock movements (sales, restocks, damaged write-offs, supplier receipts) with timestamps, quantities, and balances.",
+    parameters: {
+      type: "object",
+      properties: {
+        sku: { type: "string", description: "Optional SKU filter, e.g. MEN-SH-014" },
+        type: { type: "string", description: "Optional movement type: sale, restock, adjustment, or writeoff" },
+        limit: { type: "number", description: "Max records to return (defaults to 25)" },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    name: "get_purchase_orders",
+    description:
+      "Inspect supplier purchase orders, PO status (Draft, Sent, Received, Cancelled), ordered sizes, quantities, and costs.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Optional status filter: Draft, Sent, Received, or Cancelled" },
+        supplierName: { type: "string", description: "Optional supplier name keyword" },
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    name: "get_suppliers_list",
+    description:
+      "Inspect the list of registered garment suppliers, contact numbers/emails, delivery lead times, and categories supplied.",
+    parameters: {
+      type: "object",
+      properties: {},
     },
   },
   {
@@ -443,6 +519,113 @@ function executeTool(
     return { status: "queued_for_confirmation", actionId, employeeName, bonusDelta, deductionDelta };
   }
 
+  if (name === "get_full_store_overview") {
+    const totalStaff = (snapshot.employees || []).length;
+    const presentToday = (snapshot.employees || []).filter((e) => e.attendanceToday === "Present").length;
+    const halfDayToday = (snapshot.employees || []).filter((e) => e.attendanceToday === "Half Day").length;
+    const awayToday = (snapshot.employees || []).filter(
+      (e) => e.attendanceToday === "On Leave" || e.attendanceToday === "Absent"
+    ).length;
+
+    let totalUnits = 0;
+    let totalCostVal = 0;
+    let totalRetailVal = 0;
+    let lowStockCount = 0;
+    let zeroSizesCount = 0;
+
+    for (const g of snapshot.inventory || []) {
+      const units = getTotalUnits(g.sizes);
+      totalUnits += units;
+      totalCostVal += units * g.costPrice;
+      totalRetailVal += units * g.retailPrice;
+      if (units <= g.reorderLevel) lowStockCount += 1;
+      for (const qty of Object.values(g.sizes || {})) {
+        if (Number(qty) <= 0) zeroSizesCount += 1;
+      }
+    }
+
+    const payrollTotalNet = (snapshot.payroll || []).reduce((sum, p) => sum + (Number(p.netPay) || 0), 0);
+    const draftPayrollCount = (snapshot.payroll || []).filter((p) => p.status === "Draft").length;
+    const openPOsCount = (snapshot.purchaseOrders || []).filter(
+      (po) => po.status === "Draft" || po.status === "Sent"
+    ).length;
+
+    return {
+      shopName: snapshot.shopName || "AmishGhor IT",
+      currency: snapshot.currency || "USD",
+      activePeriod: snapshot.currentPeriod || "December 2026",
+      staff: {
+        total: totalStaff,
+        presentToday,
+        halfDayToday,
+        awayToday,
+      },
+      inventory: {
+        totalSkus: (snapshot.inventory || []).length,
+        totalUnits,
+        totalCostVal: Number(totalCostVal.toFixed(2)),
+        totalRetailVal: Number(totalRetailVal.toFixed(2)),
+        lowStockSkus: lowStockCount,
+        zeroStockSizes: zeroSizesCount,
+      },
+      payroll: {
+        activePeriod: snapshot.currentPeriod || "December 2026",
+        recordCount: (snapshot.payroll || []).length,
+        draftCount: draftPayrollCount,
+        totalNetPay: Number(payrollTotalNet.toFixed(2)),
+      },
+      suppliers: {
+        totalSuppliers: (snapshot.suppliers || []).length,
+        openPurchaseOrders: openPOsCount,
+      },
+    };
+  }
+
+  if (name === "get_stock_movements") {
+    const sku = typeof args.sku === "string" ? args.sku.trim().toLowerCase() : "";
+    const type = typeof args.type === "string" ? args.type.trim().toLowerCase() : "";
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 25));
+
+    const filtered = (snapshot.movements || []).filter((m) => {
+      if (sku && !m.sku.toLowerCase().includes(sku)) return false;
+      if (type && m.type.toLowerCase() !== type) return false;
+      return true;
+    });
+
+    return {
+      totalFound: filtered.length,
+      returned: Math.min(filtered.length, limit),
+      movements: filtered.slice(0, limit),
+    };
+  }
+
+  if (name === "get_purchase_orders") {
+    const status = typeof args.status === "string" ? args.status.trim().toLowerCase() : "";
+    const supplierName = typeof args.supplierName === "string" ? args.supplierName.trim().toLowerCase() : "";
+
+    const filtered = (snapshot.purchaseOrders || []).filter((po) => {
+      if (status && po.status.toLowerCase() !== status) return false;
+      if (supplierName && !po.supplierName.toLowerCase().includes(supplierName)) return false;
+      return true;
+    });
+
+    const totalCost = filtered.reduce((sum, po) => sum + (Number(po.totalCost) || 0), 0);
+
+    return {
+      totalOrders: filtered.length,
+      currency: snapshot.currency || "USD",
+      totalCost: Number(totalCost.toFixed(2)),
+      orders: filtered,
+    };
+  }
+
+  if (name === "get_suppliers_list") {
+    return {
+      totalSuppliers: (snapshot.suppliers || []).length,
+      suppliers: snapshot.suppliers || [],
+    };
+  }
+
   return { error: `Unknown tool: ${name}` };
 }
 
@@ -458,6 +641,29 @@ function formatErrorMessage(err: unknown): string {
     return msg;
   }
   return "An unexpected error occurred while contacting the AI agent.";
+}
+
+function buildShopCsvBundle(s: ShopSnapshot): string {
+  let out = "\n\n--- CURRENT STORE DATABASE CSV SNAPSHOT ---\n";
+  out += "[Employees CSV]\nCode,Name,Role,Department,Status,AttendanceToday,DaysWorked,HoursWorked,MonthlySales\n";
+  for (const e of s.employees || []) {
+    out += `"${e.id}","${e.name}","${e.role}","${e.department}","${e.status}","${e.attendanceToday}",${e.daysWorkedMonth},${e.hoursWorkedMonth},${e.monthlySales}\n`;
+  }
+  out += "\n[Inventory CSV]\nSKU,Name,Category,SubType,Fabric,Color,CostPrice,RetailPrice,ReorderLevel,TotalUnits,Sizes\n";
+  for (const g of s.inventory || []) {
+    const units = getTotalUnits(g.sizes);
+    const sizeStr = Object.entries(g.sizes || {}).map(([k, v]) => `${k}:${v}`).join(" ");
+    out += `"${g.sku}","${g.name}","${g.category}","${g.subType}","${g.fabric}","${g.color}",${g.costPrice},${g.retailPrice},${g.reorderLevel},${units},"${sizeStr}"\n`;
+  }
+  out += "\n[Payroll CSV]\nEmployee,Period,BasePay,OvertimePay,Commission,Bonus,Deductions,NetPay,Status\n";
+  for (const p of s.payroll || []) {
+    out += `"${p.employeeName}","${p.period}",${p.basePay},${p.overtimePay},${p.commission},${p.bonus},${p.deductions},${p.netPay},"${p.status}"\n`;
+  }
+  out += "\n[Purchase Orders CSV]\nPONumber,Supplier,Garment,Size,Quantity,TotalCost,Status\n";
+  for (const po of s.purchaseOrders || []) {
+    out += `"${po.poNumber}","${po.supplierName}","${po.garmentName}","${po.size}",${po.quantity},${po.totalCost},"${po.status}"\n`;
+  }
+  return out;
 }
 
 async function createServer() {
@@ -495,29 +701,46 @@ async function createServer() {
     }
 
     const safeSnapshot: ShopSnapshot = {
-      shopName: snapshot?.shopName || "LoomLedger Garments",
+      shopName: snapshot?.shopName || "AmishGhor IT",
       currency: snapshot?.currency || "USD",
       currentPeriod: snapshot?.currentPeriod || "December 2026",
       employees: Array.isArray(snapshot?.employees) ? snapshot.employees : [],
       inventory: Array.isArray(snapshot?.inventory) ? snapshot.inventory : [],
       payroll: Array.isArray(snapshot?.payroll) ? snapshot.payroll : [],
       suppliers: Array.isArray(snapshot?.suppliers) ? snapshot.suppliers : [],
+      movements: Array.isArray(snapshot?.movements) ? snapshot.movements : [],
+      purchaseOrders: Array.isArray(snapshot?.purchaseOrders) ? snapshot.purchaseOrders : [],
     };
 
-    const langRule =
-      language === "bn"
-        ? "Respond in clear, natural Bengali (বাংলা). Keep SKU codes (like MEN-SH-014) and numbers easy to read."
-        : "Respond in clear, concise English.";
+    const isBangla = language === "bn" || /[\u0980-\u09FF]/.test(message);
+
+    const langRule = isBangla
+      ? [
+          "BILINGUAL & DEEP BENGALI TRANSLATION INSTRUCTION (বাংলিশ বা কাঠখোট্টা ইংরেজি পরিহার করে নিখুঁত, সুন্দর ও স্বাভাবিক বাংলায় কথা বলুন):",
+          "1. Always respond in natural, authentic, fluent Bengali (বাংলা). Never leave English jargon un-translated.",
+          "2. Use familiar garment shop terminology: 'মজুদ' বা 'স্টক' (inventory/stock), 'হাজিরা' (attendance), 'উপস্থিত' (present), 'ছুটি' (leave), 'অনুপস্থিত' (absent), 'বেতন ও মজুরি' (salary/payroll), 'কমিশন' (commission), 'বোনাস / ইনসেনটিভ' (bonus), 'কর্তন / কাটা' (deductions), 'ক্রয় অর্ডার' (purchase orders), 'সাপ্লায়ার / মহাজন' (suppliers), 'চালান / লেনদেন' (stock movements), 'জোড়া / পিস' (units), 'সাইজ' (sizes).",
+          "3. Keep garment SKUs verbatim (e.g., MEN-SH-014, WOM-DR-021) and sizes (S, M, L, XL, 32, Free) so staff identify products without confusion.",
+        ].join("\n")
+      : "Respond in clear, concise, professional English. If the user prompts in Bengali, switch immediately to fluent Bengali.";
+
+    const accessibilityRule = [
+      "CRITICAL ACCESSIBILITY FOR LOW-LITERACY & FLOOR WORKERS (দোকানের অনেকেই নিরক্ষর বা স্বল্পশিক্ষিত হতে পারেন এবং অডিও স্পিকারে কথা শুনবেন):",
+      "1. Direct Answer First: State the exact answer or headline in the very first sentence. For example: 'আজকে মোট ৫ জন কর্মী কাজে এসেছেন এবং ১ জন ছুটিতে আছেন।' or 'দোকানে এখন মোট ৪৮২ পিস পোশাকের স্টক রয়েছে।'",
+      "2. Simple & Short: Speak in clear, warm, conversational sentences. Avoid complex bureaucratic prose, long essays, or confusing mathematical formulas.",
+      "3. Visual & Audio Friendly: Use clear bullet points with friendly emojis (👥 হাজিরা, 👕 স্টক, 💰 বেতন, 📦 অর্ডার, ⚠️ কম স্টক). Keep numbers simple so when read aloud through Text-to-Speech it sounds natural and easy to follow.",
+      "4. Always mention the garment name and specific size when discussing stock (e.g., 'সুতি শার্টের M সাইজের স্টক শেষ').",
+    ].join("\n");
 
     const systemInstruction = [
-      `You are the operations analyst and AI agent for ${safeSnapshot.shopName}, a retail garments shop.`,
+      `You are the operations analyst and shop assistant for ${safeSnapshot.shopName}, a retail garments shop.`,
       `The active payroll period is ${safeSnapshot.currentPeriod}. Currency is ${safeSnapshot.currency}.`,
+      `You have FULL access to the store database CSV snapshots attached below.`,
+      `Always analyze the CSV records directly to answer any quantitative question instantly without delay.`,
       langRule,
-      `Always use the provided tools to look up real employee, attendance, payroll, and garment inventory data before answering quantitative questions.`,
-      `Be concise, structured, and accurate with numbers (use clean plain text or short Markdown bullet points/tables, no fluff).`,
-      `When the user asks to restock, adjust stock, create a purchase order, or add a payroll bonus/deduction, first verify exact IDs/SKUs/suppliers using the read tools, then call the corresponding propose_* tool so the user gets a one-click confirmation button in the UI.`,
-      `Never fabricate SKUs, employee names, or dollar amounts.`,
-    ].join(" ");
+      accessibilityRule,
+      `When the user asks to restock, deduct stock, create a purchase order, or adjust salary/bonus, first inspect exact SKUs/suppliers using the CSV data, then call the appropriate propose_* tool so the user gets a 1-click confirmation button in the UI.`,
+      `Never fabricate SKUs, employee names, or financial numbers.`,
+    ].join("\n\n");
 
     const transcriptParts: string[] = [];
     if (Array.isArray(history) && history.length > 0) {
@@ -529,10 +752,11 @@ async function createServer() {
       }
     }
 
+    const csvBundle = buildShopCsvBundle(safeSnapshot);
     const combinedPrompt =
       transcriptParts.length > 0
-        ? `Previous conversation:\n${transcriptParts.join("\n")}\n\nLatest user request:\n${message.trim()}`
-        : message.trim();
+        ? `Previous conversation:\n${transcriptParts.join("\n")}\n\nLatest user request:\n${message.trim()}${csvBundle}`
+        : `${message.trim()}${csvBundle}`;
 
     const proposedActions: ProposedAction[] = [];
     const toolsUsed: string[] = [];
@@ -622,7 +846,7 @@ async function createServer() {
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`LoomLedger server listening on http://localhost:${PORT}`);
+    console.log(`AmishGhor IT server listening on http://localhost:${PORT}`);
   });
 }
 

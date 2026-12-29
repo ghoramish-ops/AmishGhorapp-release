@@ -29,8 +29,12 @@ export function loadShopState(): ShopState {
     if (!parsed || !Array.isArray(parsed.employees) || !Array.isArray(parsed.inventory)) {
       return SEED_SHOP_STATE;
     }
+    const shopName =
+      parsed.shopName === "LoomLedger Atelier" || !parsed.shopName
+        ? "AmishGhor IT"
+        : parsed.shopName;
     return {
-      shopName: parsed.shopName || SEED_SHOP_STATE.shopName,
+      shopName,
       location: parsed.location || SEED_SHOP_STATE.location,
       currency: parsed.currency || SEED_SHOP_STATE.currency,
       currentPeriod: parsed.currentPeriod || SEED_SHOP_STATE.currentPeriod,

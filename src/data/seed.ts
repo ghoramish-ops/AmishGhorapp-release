@@ -4,7 +4,7 @@ export const HERO_BANNER_IMAGE =
   "/src/assets/images/garment_atelier_banner_1798578026432.jpg";
 
 export const SEED_SHOP_STATE: ShopState = {
-  shopName: "LoomLedger Atelier",
+  shopName: "AmishGhor IT",
   location: "Flagship Store · Unit 14, Market District",
   currency: "USD",
   currentPeriod: "December 2026",

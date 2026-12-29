@@ -73,7 +73,7 @@ export function PayrollView({
 
   const handleExport = () => {
     exportToCsv(
-      `loomledger-payroll-${currentPeriod.toLowerCase().replace(/\s+/g, "-")}.csv`,
+      `amishghor-payroll-${currentPeriod.toLowerCase().replace(/\s+/g, "-")}.csv`,
       [
         "Employee",
         "Role",

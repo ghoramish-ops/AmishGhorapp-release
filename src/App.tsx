@@ -44,7 +44,7 @@ import {
   saveLanguage,
   saveShopState,
 } from "./utils/storage";
-import { buildStandaloneAgentHtml } from "./utils/exportAgentHtml";
+
 import { OverviewView } from "./components/OverviewView";
 import { EmployeesView } from "./components/EmployeesView";
 import { PayrollView } from "./components/PayrollView";
@@ -454,7 +454,7 @@ export default function App() {
   // Backup / Export / Reset
   const handleBackupJson = () => {
     downloadTextFile(
-      `loomledger-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      `amishghor-backup-${new Date().toISOString().slice(0, 10)}.json`,
       JSON.stringify(state, null, 2),
       "application/json"
     );
@@ -486,12 +486,6 @@ export default function App() {
     setMessages([]);
     setShowResetConfirm(false);
     showToast(t.toasts.resetSample);
-  };
-
-  const handleQuickExportAgent = () => {
-    const html = buildStandaloneAgentHtml(state, lang);
-    downloadTextFile("loomledger-ai-agent.html", html, "text/html;charset=utf-8");
-    showToast(t.toasts.exportedHtml);
   };
 
   const currentNavLabel = navItems.find((n) => n.id === activeView)?.label || t.nav.overview;
@@ -532,16 +526,7 @@ export default function App() {
         </button>
       );
     }
-    return (
-      <button
-        type="button"
-        onClick={handleQuickExportAgent}
-        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-      >
-        <Download className="w-3.5 h-3.5" />
-        {t.header.exportAgentHtml}
-      </button>
-    );
+    return null;
   };
 
   return (

@@ -14,7 +14,7 @@ export type Language = "en" | "bn";
 
 export const TRANSLATIONS = {
   en: {
-    brandName: "LoomLedger",
+    brandName: "AmishGhor IT",
     banglaToggleLabel: "বাংলা",
     banglaCheckboxHint: "Bangla",
     nav: {
@@ -258,8 +258,15 @@ export const TRANSLATIONS = {
       applied: "Applied",
       applyUpdate: "Apply Update",
       reviewing: "Reviewing shop records...",
-      inputPlaceholder: "Ask about stock levels, payroll totals, or request an update...",
+      inputPlaceholder: "Ask about stock, attendance, payroll, or tap the mic to speak...",
       sendBtn: "Send",
+      voiceInput: "Voice Input",
+      listening: "Listening... Speak now",
+      speakAnswer: "Listen Aloud",
+      stopSpeaking: "Stop Audio",
+      speechNotSupported: "Speech recognition is not supported in this browser.",
+      easyTilesTitle: "One-Tap Daily Checks (For Easy Use)",
+      easyTilesSub: "No typing required — tap any card to get instant voice-ready answers",
       quickPromptsTitle: "Quick Prompts",
       quickPromptsSub: "Tap any prompt to run instant garment shop checks",
       standaloneTitle: "Standalone HTML AI Agent",
@@ -315,7 +322,7 @@ export const TRANSLATIONS = {
     },
   },
   bn: {
-    brandName: "লুমলেজার",
+    brandName: "আমিশঘর আইটি",
     banglaToggleLabel: "বাংলা",
     banglaCheckboxHint: "বাংলা মোড",
     nav: {
@@ -559,8 +566,15 @@ export const TRANSLATIONS = {
       applied: "সম্পন্ন হয়েছে",
       applyUpdate: "আপডেট প্রয়োগ করুন",
       reviewing: "দোকানের তথ্য যাচাই করা হচ্ছে...",
-      inputPlaceholder: "স্টক, বেতন, কর্মচারী বা নতুন অর্ডার সম্পর্কে লিখুন...",
+      inputPlaceholder: "স্টক, হাজিরা, বেতন সম্পর্কে জিজ্ঞাসা করুন অথবা মাইকে বলুন...",
       sendBtn: "পাঠান",
+      voiceInput: "মুখে বলুন (মাইক)",
+      listening: "শুনছি... কথা বলুন",
+      speakAnswer: "উচ্চস্বরে শুনুন",
+      stopSpeaking: "অডিও থামান",
+      speechNotSupported: "আপনার ব্রাউজারে ভয়েস রেকর্ডিং সাপোর্ট নেই।",
+      easyTilesTitle: "এক ক্লিকে দৈনন্দিন হিসাব (সহজ ব্যবহার)",
+      easyTilesSub: "টাইপ করার প্রয়োজন নেই — যেকোনো কার্ডে চাপ দিলেই ভয়েস-সহ উত্তর পাবেন",
       quickPromptsTitle: "দ্রুত প্রশ্নসমূহ",
       quickPromptsSub: "এক ক্লিকেই প্রয়োজনীয় তথ্য জেনে নিন",
       standaloneTitle: "অফলাইন HTML এআই এজেন্ট",

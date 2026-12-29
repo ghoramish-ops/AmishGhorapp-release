@@ -120,7 +120,7 @@ export function InventoryView({
 
   const handleExport = () => {
     exportToCsv(
-      "loomledger-inventory.csv",
+      "amishghor-inventory.csv",
       [
         "SKU",
         "Name",

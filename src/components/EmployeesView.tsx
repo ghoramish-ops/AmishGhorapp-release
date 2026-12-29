@@ -72,7 +72,7 @@ export function EmployeesView({
 
   const handleExport = () => {
     exportToCsv(
-      "loomledger-employees.csv",
+      "amishghor-employees.csv",
       [
         "Code",
         "Name",
