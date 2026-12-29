@@ -1,0 +1,1464 @@
+import React, { useMemo, useState } from "react";
+import {
+  ArrowLeftRight,
+  Check,
+  Download,
+  Minus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  GarmentCategory,
+  GarmentItem,
+  PurchaseOrder,
+  StockMovement,
+  StockMovementType,
+  Supplier,
+} from "../types";
+import {
+  translateCategory,
+  translateMovementType,
+  translatePOStatus,
+  useI18n,
+} from "../i18n/translations";
+import {
+  exportToCsv,
+  formatCurrency,
+  getGarmentTotalUnits,
+  getMarginPercent,
+  getZeroStockSizes,
+  isLowStockGarment,
+} from "../utils/storage";
+
+interface InventoryViewProps {
+  currency: string;
+  inventory: GarmentItem[];
+  movements: StockMovement[];
+  suppliers: Supplier[];
+  purchaseOrders: PurchaseOrder[];
+  showAddModal: boolean;
+  adjustingTarget: GarmentItem | null;
+  onOpenAddModal: () => void;
+  onCloseAddModal: () => void;
+  onSetAdjustingTarget: (item: GarmentItem | null) => void;
+  onSaveGarment: (item: GarmentItem, isNew: boolean) => void;
+  onDeleteGarment: (id: string) => void;
+  onAdjustStock: (
+    garmentId: string,
+    size: string,
+    delta: number,
+    type: StockMovementType,
+    note: string
+  ) => void;
+  onCreatePO: (po: Omit<PurchaseOrder, "id" | "poNumber" | "createdAt">) => void;
+  onReceivePO: (poId: string) => void;
+  onDeletePO: (poId: string) => void;
+  onSaveSupplier: (supplier: Supplier) => void;
+}
+
+const CATEGORIES: Array<"All" | GarmentCategory> = [
+  "All",
+  "Men's",
+  "Women's",
+  "Ethnic & Formal",
+  "Outerwear",
+  "Kids",
+  "Accessories",
+];
+
+const SIZE_PRESETS: Record<string, string[]> = {
+  "XS–XXL": ["XS", "S", "M", "L", "XL", "XXL"],
+  "30–38": ["30", "32", "34", "36", "38"],
+  "4Y–12Y": ["4Y", "6Y", "8Y", "10Y", "12Y"],
+  Free: ["Free"],
+};
+
+export function InventoryView({
+  currency,
+  inventory,
+  movements,
+  suppliers,
+  purchaseOrders,
+  showAddModal,
+  adjustingTarget,
+  onOpenAddModal,
+  onCloseAddModal,
+  onSetAdjustingTarget,
+  onSaveGarment,
+  onDeleteGarment,
+  onAdjustStock,
+  onCreatePO,
+  onReceivePO,
+  onDeletePO,
+  onSaveSupplier,
+}: InventoryViewProps) {
+  const { lang, t } = useI18n();
+  const [subTab, setSubTab] = useState<"catalog" | "movements" | "orders">("catalog");
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<"All" | GarmentCategory>("All");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [editing, setEditing] = useState<GarmentItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<GarmentItem | null>(null);
+  const [showPOModal, setShowPOModal] = useState(false);
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return inventory.filter((g) => {
+      if (categoryFilter !== "All" && g.category !== categoryFilter) return false;
+      if (lowStockOnly && !isLowStockGarment(g) && getZeroStockSizes(g).length === 0) return false;
+      if (q) {
+        const hay = `${g.sku} ${g.name} ${g.fabric} ${g.color} ${g.subType} ${g.rackLocation}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [inventory, search, categoryFilter, lowStockOnly]);
+
+  const handleExport = () => {
+    exportToCsv(
+      "loomledger-inventory.csv",
+      [
+        "SKU",
+        "Name",
+        "Category",
+        "Sub-Type",
+        "Fabric",
+        "Color",
+        "Season",
+        "Rack",
+        "Cost Price",
+        "Retail Price",
+        "Margin %",
+        "Total Units",
+        "Reorder Level",
+        "Sizes Breakdown",
+      ],
+      filtered.map((g) => [
+        g.sku,
+        g.name,
+        g.category,
+        g.subType,
+        g.fabric,
+        g.color,
+        g.season,
+        g.rackLocation,
+        g.costPrice,
+        g.retailPrice,
+        getMarginPercent(g.costPrice, g.retailPrice),
+        getGarmentTotalUnits(g),
+        g.reorderLevel,
+        Object.entries(g.sizes)
+          .map(([k, v]) => `${k}:${v}`)
+          .join(" "),
+      ])
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+          <button
+            type="button"
+            onClick={() => setSubTab("catalog")}
+            className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === "catalog"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {t.inventory.tabGarments} ({inventory.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("movements")}
+            className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === "movements"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {t.inventory.tabMovements} ({movements.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("orders")}
+            className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === "orders"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {t.inventory.tabOrders} ({purchaseOrders.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {subTab === "catalog" && (
+            <>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t.inventory.searchPlaceholder}
+                  className="pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg w-60 focus:outline-none focus:border-[#1E3A5F]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setLowStockOnly((v) => !v)}
+                className={`px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  lowStockOnly
+                    ? "bg-amber-50 text-amber-800 border-amber-300"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {t.inventory.lowStockOnly}
+              </button>
+              <button
+                type="button"
+                onClick={handleExport}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t.inventory.exportCsv}
+              </button>
+            </>
+          )}
+          {subTab === "orders" && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSupplierModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {t.inventory.newSupplier}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPOModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {t.inventory.newPO}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Catalog Sub-Tab */}
+      {subTab === "catalog" && (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  categoryFilter === cat
+                    ? "bg-[#1E3A5F] text-white"
+                    : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
+                }`}
+              >
+                {cat === "All" ? t.inventory.allCats : translateCategory(cat, lang)}
+              </button>
+            ))}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            {filtered.length === 0 ? (
+              <div className="p-12 text-center">
+                <p className="text-sm text-slate-600">{t.inventory.emptyGarments}</p>
+                <button
+                  type="button"
+                  onClick={onOpenAddModal}
+                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {t.inventory.addGarmentSku}
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
+                      <th className="text-left px-5 py-3.5">{t.inventory.colGarmentSpec}</th>
+                      <th className="text-left px-3 py-3.5">{t.inventory.colSizeMatrix}</th>
+                      <th className="text-right px-3 py-3.5">{t.inventory.colUnits}</th>
+                      <th className="text-right px-3 py-3.5">{t.inventory.colCostRetail}</th>
+                      <th className="text-right px-3 py-3.5">{t.inventory.colMargin}</th>
+                      <th className="text-right px-5 py-3.5">{t.inventory.colActions}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filtered.map((item) => {
+                      const total = getGarmentTotalUnits(item);
+                      const low = isLowStockGarment(item);
+                      const margin = getMarginPercent(item.costPrice, item.retailPrice);
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="px-5 py-3.5">
+                            <div className="font-medium text-slate-900">{item.name}</div>
+                            <div className="text-xs text-slate-500 mt-0.5">
+                              <span className="font-mono">{item.sku}</span> ·{" "}
+                              {translateCategory(item.category, lang)} · {item.color} ·{" "}
+                              {t.overview.rack} {item.rackLocation}
+                            </div>
+                            <div className="text-xs text-slate-400 mt-0.5">
+                              {item.fabric} · {item.season}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <div className="flex flex-wrap gap-1.5 font-mono text-xs tabular-nums">
+                              {Object.entries(item.sizes).map(([size, qty]) => (
+                                <div
+                                  key={size}
+                                  className="inline-flex items-center border border-slate-200 rounded-md bg-slate-50/70 overflow-hidden"
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={qty <= 0}
+                                    onClick={() =>
+                                      onAdjustStock(item.id, size, -1, "Sale", "Quick floor sale (-1)")
+                                    }
+                                    title={`-1 ${size}`}
+                                    aria-label={`Decrease ${item.name} size ${size}`}
+                                    className="px-1.5 py-1 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span
+                                    className={`px-1.5 py-0.5 ${
+                                      qty <= 0
+                                        ? "text-red-700 font-semibold"
+                                        : qty <= 2
+                                        ? "text-amber-700 font-medium"
+                                        : "text-slate-800"
+                                    }`}
+                                  >
+                                    {size}:{qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onAdjustStock(item.id, size, 1, "Restock", "Quick restock (+1)")
+                                    }
+                                    title={`+1 ${size}`}
+                                    aria-label={`Increase ${item.name} size ${size}`}
+                                    className="px-1.5 py-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            <div
+                              className={
+                                low ? "font-semibold text-amber-700" : "font-medium text-slate-900"
+                              }
+                            >
+                              {total}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {low
+                                ? `${t.inventory.reorderAt}${item.reorderLevel}`
+                                : `${t.inventory.minPrefix} ${item.reorderLevel}`}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            <div className="text-slate-900">
+                              {formatCurrency(item.retailPrice, currency)}
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              {formatCurrency(item.costPrice, currency)} {t.inventory.costSuffix}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                            {margin}%
+                          </td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onSetAdjustingTarget(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5" />
+                                {t.inventory.stockBtn}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditing(item)}
+                                aria-label={`Edit ${item.name}`}
+                                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelete(item)}
+                                aria-label={`Delete ${item.name}`}
+                                className="p-2 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Stock Movements Sub-Tab */}
+      {subTab === "movements" && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {movements.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              {t.inventory.emptyMovements}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
+                    <th className="text-left px-5 py-3.5">{t.inventory.colDate}</th>
+                    <th className="text-left px-3 py-3.5">{t.overview.colGarment}</th>
+                    <th className="text-left px-3 py-3.5">{t.inventory.colSize}</th>
+                    <th className="text-left px-3 py-3.5">{t.inventory.colType}</th>
+                    <th className="text-right px-3 py-3.5">{t.inventory.colChange}</th>
+                    <th className="text-right px-3 py-3.5">{t.inventory.colBalance}</th>
+                    <th className="text-left px-5 py-3.5">{t.inventory.colNote}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {movements.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3 text-xs font-mono text-slate-500 whitespace-nowrap">
+                        {new Date(m.createdAt).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="font-medium text-slate-900">{m.garmentName}</div>
+                        <div className="text-xs font-mono text-slate-400">{m.sku}</div>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-xs text-slate-700">{m.size}</td>
+                      <td className="px-3 py-3 text-xs font-medium text-slate-700">
+                        {translateMovementType(m.type, lang)}
+                      </td>
+                      <td
+                        className={`px-3 py-3 text-right font-mono tabular-nums font-semibold ${
+                          m.delta >= 0 ? "text-emerald-700" : "text-red-700"
+                        }`}
+                      >
+                        {m.delta >= 0 ? `+${m.delta}` : m.delta}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-700">
+                        {m.balanceAfter}
+                      </td>
+                      <td className="px-5 py-3 text-xs text-slate-600">{m.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Suppliers & POs Sub-Tab */}
+      {subTab === "orders" && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200">
+              <h3 className="text-base font-semibold text-slate-900">{t.inventory.poTitle}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">{t.inventory.poSubtitle}</p>
+            </div>
+            {purchaseOrders.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                {t.inventory.emptyPOs}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/60 text-xs font-medium text-slate-500">
+                      <th className="text-left px-5 py-3.5">{t.inventory.colPoNumber}</th>
+                      <th className="text-left px-3 py-3.5">{t.inventory.colGarmentSize}</th>
+                      <th className="text-left px-3 py-3.5">{t.inventory.colSupplier}</th>
+                      <th className="text-right px-3 py-3.5">{t.inventory.colQty}</th>
+                      <th className="text-right px-3 py-3.5">{t.inventory.colTotalCost}</th>
+                      <th className="text-left px-3 py-3.5">{t.payroll.colStatus}</th>
+                      <th className="text-right px-5 py-3.5">{t.overview.colAction}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {purchaseOrders.map((po) => (
+                      <tr key={po.id} className="hover:bg-slate-50/70">
+                        <td className="px-5 py-3 font-mono text-xs font-medium text-slate-900 whitespace-nowrap">
+                          {po.poNumber}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="font-medium text-slate-900">{po.garmentName}</div>
+                          <div className="text-xs text-slate-500 font-mono">
+                            {po.sku} · {t.inventory.sizeLabel} {po.size}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
+                          {po.supplierName}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-800">
+                          {po.quantity}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                          {formatCurrency(po.totalCost, currency)}
+                        </td>
+                        <td className="px-3 py-3 text-xs font-semibold whitespace-nowrap">
+                          <span
+                            className={
+                              po.status === "Received"
+                                ? "text-emerald-700"
+                                : po.status === "Ordered"
+                                ? "text-[#1E3A5F]"
+                                : "text-amber-700"
+                            }
+                          >
+                            {translatePOStatus(po.status, lang)}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {po.status !== "Received" && (
+                              <button
+                                type="button"
+                                onClick={() => onReceivePO(po.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                {t.inventory.receiveBtn}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onDeletePO(po.id)}
+                              aria-label={`Delete ${po.poNumber}`}
+                              className="p-1.5 text-slate-400 hover:text-red-700 rounded-md cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {suppliers.map((sup) => (
+              <div key={sup.id} className="bg-white border border-slate-200 rounded-xl p-5">
+                <div className="text-base font-semibold text-slate-900">{sup.name}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {sup.city} · {t.inventory.leadTime} {sup.leadTimeDays} {t.inventory.days}
+                </div>
+                <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                  <div>
+                    {t.inventory.contact}: {sup.contact}
+                  </div>
+                  <div>{sup.email}</div>
+                  <div>{sup.phone}</div>
+                  <div className="pt-1 text-slate-500">
+                    {sup.categories.map((c) => translateCategory(c, lang)).join(" · ")}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Garment Modal */}
+      {(showAddModal || editing) && (
+        <GarmentModal
+          initial={editing}
+          suppliers={suppliers}
+          onClose={() => {
+            setEditing(null);
+            onCloseAddModal();
+          }}
+          onSubmit={(item, isNew) => {
+            onSaveGarment(item, isNew);
+            setEditing(null);
+            onCloseAddModal();
+          }}
+        />
+      )}
+
+      {/* Stock Adjustment Modal */}
+      {adjustingTarget && (
+        <AdjustStockModal
+          item={adjustingTarget}
+          onClose={() => onSetAdjustingTarget(null)}
+          onSubmit={(size, delta, type, note) => {
+            onAdjustStock(adjustingTarget.id, size, delta, type, note);
+            onSetAdjustingTarget(null);
+          }}
+        />
+      )}
+
+      {/* New Purchase Order Modal */}
+      {showPOModal && (
+        <PurchaseOrderModal
+          inventory={inventory}
+          suppliers={suppliers}
+          onClose={() => setShowPOModal(false)}
+          onSubmit={(po) => {
+            onCreatePO(po);
+            setShowPOModal(false);
+          }}
+        />
+      )}
+
+      {/* Safe Delete Garment Modal */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-semibold text-slate-900">
+              {t.inventory.confirmDeleteTitle}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {t.inventory.confirmDeleteBody}{" "}
+              <span className="font-semibold text-slate-900">
+                ({confirmDelete.sku} · {confirmDelete.name})
+              </span>
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                {t.employees.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteGarment(confirmDelete.id);
+                  setConfirmDelete(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
+              >
+                {t.inventory.deleteBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Supplier Modal */}
+      {showSupplierModal && (
+        <SupplierModal
+          onClose={() => setShowSupplierModal(false)}
+          onSubmit={(sup) => {
+            onSaveSupplier(sup);
+            setShowSupplierModal(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function GarmentModal({
+  initial,
+  suppliers,
+  onClose,
+  onSubmit,
+}: {
+  initial: GarmentItem | null;
+  suppliers: Supplier[];
+  onClose: () => void;
+  onSubmit: (item: GarmentItem, isNew: boolean) => void;
+}) {
+  const { lang, t } = useI18n();
+  const [name, setName] = useState(initial?.name || "");
+  const [sku, setSku] = useState(initial?.sku || "");
+  const [category, setCategory] = useState<GarmentCategory>(initial?.category || "Men's");
+  const [subType, setSubType] = useState(initial?.subType || "Shirts");
+  const [fabric, setFabric] = useState(initial?.fabric || "100% Cotton");
+  const [color, setColor] = useState(initial?.color || "");
+  const [season, setSeason] = useState(initial?.season || "All-Season");
+  const [supplierId, setSupplierId] = useState(initial?.supplierId || suppliers[0]?.id || "");
+  const [costPrice, setCostPrice] = useState(String(initial?.costPrice ?? 25));
+  const [retailPrice, setRetailPrice] = useState(String(initial?.retailPrice ?? 72));
+  const [reorderLevel, setReorderLevel] = useState(String(initial?.reorderLevel ?? 15));
+  const [rackLocation, setRackLocation] = useState(initial?.rackLocation || "A1-01");
+  const [sizes, setSizes] = useState<Record<string, number>>(
+    initial?.sizes || { XS: 4, S: 6, M: 8, L: 6, XL: 4, XXL: 2 }
+  );
+
+  const applyPreset = (presetKey: string) => {
+    const keys = SIZE_PRESETS[presetKey];
+    if (!keys) return;
+    const next: Record<string, number> = {};
+    keys.forEach((k) => {
+      next[k] = sizes[k] ?? 4;
+    });
+    setSizes(next);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !sku.trim()) return;
+    onSubmit(
+      {
+        id: initial?.id || `gar-${Date.now()}`,
+        sku: sku.trim().toUpperCase(),
+        name: name.trim(),
+        category,
+        subType: subType.trim() || "Apparel",
+        fabric: fabric.trim() || "Cotton Blend",
+        color: color.trim() || "Neutral",
+        season: season.trim() || "All-Season",
+        supplierId,
+        costPrice: Math.max(0, Number(costPrice) || 0),
+        retailPrice: Math.max(0, Number(retailPrice) || 0),
+        reorderLevel: Math.max(0, Math.round(Number(reorderLevel) || 0)),
+        rackLocation: rackLocation.trim() || "A1-01",
+        sizes,
+        updatedAt: new Date().toISOString(),
+      },
+      !initial
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-base font-semibold text-slate-900">
+            {initial ? t.inventory.modalEditTitle : t.inventory.modalAddTitle}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.payroll.close}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.garmentName}
+              </label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t.inventory.garmentNamePlaceholder}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.sku}
+              </label>
+              <input
+                required
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="WMN-KN-030"
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.category}
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as GarmentCategory)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                {CATEGORIES.filter((c) => c !== "All").map((c) => (
+                  <option key={c} value={c}>
+                    {translateCategory(c as GarmentCategory, lang)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.subType}
+              </label>
+              <input
+                value={subType}
+                onChange={(e) => setSubType(e.target.value)}
+                placeholder={t.inventory.subTypePlaceholder}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.colorway}
+              </label>
+              <input
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                placeholder={t.inventory.colorwayPlaceholder}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.fabric}
+              </label>
+              <input
+                value={fabric}
+                onChange={(e) => setFabric(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.season}
+              </label>
+              <input
+                value={season}
+                onChange={(e) => setSeason(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.supplier}
+              </label>
+              <select
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.costPrice}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={costPrice}
+                onChange={(e) => setCostPrice(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.retailPrice}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={retailPrice}
+                onChange={(e) => setRetailPrice(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.reorderLevelLabel}
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={reorderLevel}
+                onChange={(e) => setReorderLevel(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.rackBin}
+              </label>
+              <input
+                value={rackLocation}
+                onChange={(e) => setRackLocation(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <label className="text-xs font-semibold text-slate-700">
+                {t.inventory.stockBySize}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.keys(SIZE_PRESETS).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+              {Object.entries(sizes).map(([sizeKey, qty]) => (
+                <div key={sizeKey}>
+                  <label className="block text-[11px] font-mono text-slate-500 mb-1 text-center">
+                    {sizeKey}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={qty}
+                    onChange={(e) =>
+                      setSizes((prev) => ({
+                        ...prev,
+                        [sizeKey]: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-full text-center px-2 py-1.5 text-sm font-mono border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              {t.employees.cancel}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+            >
+              {initial ? t.employees.saveChanges : t.inventory.addGarmentSku}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AdjustStockModal({
+  item,
+  onClose,
+  onSubmit,
+}: {
+  item: GarmentItem;
+  onClose: () => void;
+  onSubmit: (size: string, delta: number, type: StockMovementType, note: string) => void;
+}) {
+  const { lang, t } = useI18n();
+  const sizeKeys = Object.keys(item.sizes);
+  const [size, setSize] = useState(sizeKeys[0] || "Free");
+  const [type, setType] = useState<StockMovementType>("Restock");
+  const [qty, setQty] = useState("5");
+  const [note, setNote] = useState("");
+
+  const isOutgoing = type === "Sale" || type === "Damaged";
+  const currentQty = item.sizes[size] ?? 0;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Math.max(1, Math.round(Number(qty) || 0));
+    const delta = isOutgoing ? -numeric : numeric;
+    onSubmit(size, delta, type, note.trim() || `${type} adjustment`);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">{t.inventory.adjustTitle}</h3>
+            <p className="text-xs text-slate-500 font-mono mt-0.5">
+              {item.sku} · {item.name}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.payroll.close}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.sizeLabel}
+              </label>
+              <select
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                {sizeKeys.map((k) => (
+                  <option key={k} value={k}>
+                    {k} ({t.inventory.currentLabel}: {item.sizes[k]})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.movementType}
+              </label>
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value as StockMovementType)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                <option value="Restock">{translateMovementType("Restock", lang)}</option>
+                <option value="Return">{translateMovementType("Return", lang)}</option>
+                <option value="Sale">{translateMovementType("Sale", lang)}</option>
+                <option value="Damaged">{translateMovementType("Damaged", lang)}</option>
+                <option value="Adjustment">{translateMovementType("Adjustment", lang)}</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.inventory.quantityLabel}
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            />
+            <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+              {t.inventory.newBalancePrefix} {size}:{" "}
+              {Math.max(0, currentQty + (isOutgoing ? -(Number(qty) || 0) : Number(qty) || 0))}
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.inventory.noteLabel}
+            </label>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t.inventory.notePlaceholder}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            />
+          </div>
+
+          <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              {t.employees.cancel}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+            >
+              {t.inventory.applyAdj}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function PurchaseOrderModal({
+  inventory,
+  suppliers,
+  onClose,
+  onSubmit,
+}: {
+  inventory: GarmentItem[];
+  suppliers: Supplier[];
+  onClose: () => void;
+  onSubmit: (po: Omit<PurchaseOrder, "id" | "poNumber" | "createdAt">) => void;
+}) {
+  const { t } = useI18n();
+  const [garmentId, setGarmentId] = useState(inventory[0]?.id || "");
+  const garment = inventory.find((g) => g.id === garmentId) || inventory[0];
+  const [size, setSize] = useState(Object.keys(garment?.sizes || { Free: 0 })[0] || "Free");
+  const [quantity, setQuantity] = useState("10");
+  const [notes, setNotes] = useState("");
+
+  const supplier = suppliers.find((s) => s.id === garment?.supplierId) || suppliers[0];
+
+  const handleGarmentChange = (id: string) => {
+    setGarmentId(id);
+    const next = inventory.find((g) => g.id === id);
+    if (next) {
+      setSize(Object.keys(next.sizes)[0] || "Free");
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!garment || !supplier) return;
+    const qty = Math.max(1, Math.round(Number(quantity) || 1));
+    onSubmit({
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      garmentId: garment.id,
+      sku: garment.sku,
+      garmentName: garment.name,
+      size,
+      quantity: qty,
+      unitCost: garment.costPrice,
+      totalCost: Number((qty * garment.costPrice).toFixed(2)),
+      status: "Ordered",
+      notes: notes.trim() || "Standard replenishment order",
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-base font-semibold text-slate-900">{t.inventory.createPoTitle}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.payroll.close}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.inventory.garmentSkuLabel}
+            </label>
+            <select
+              value={garmentId}
+              onChange={(e) => handleGarmentChange(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            >
+              {inventory.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.sku} — {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.sizeLabel}
+              </label>
+              <select
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                {Object.keys(garment?.sizes || { Free: 0 }).map((s) => (
+                  <option key={s} value={s}>
+                    {s} ({garment?.sizes[s] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.inventory.orderQtyLabel}
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 font-mono tabular-nums">
+            {t.inventory.supplier}: {supplier?.name} · {t.inventory.unitLabel}{" "}
+            {formatCurrency(garment?.costPrice || 0)} · {t.inventory.estTotal}{" "}
+            {formatCurrency((Number(quantity) || 0) * (garment?.costPrice || 0))}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {t.inventory.noteLabel}
+            </label>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t.inventory.poNotePlaceholder}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            />
+          </div>
+
+          <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              {t.employees.cancel}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+            >
+              {t.inventory.issuePo}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function SupplierModal({
+  onClose,
+  onSubmit,
+}: {
+  onClose: () => void;
+  onSubmit: (supplier: Supplier) => void;
+}) {
+  const { lang, t } = useI18n();
+  const [name, setName] = useState("");
+  const [contact, setContact] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("");
+  const [leadTime, setLeadTime] = useState("7");
+  const [selectedCats, setSelectedCats] = useState<GarmentCategory[]>(["Men's"]);
+
+  const allCategories: GarmentCategory[] = [
+    "Men's",
+    "Women's",
+    "Kids",
+    "Ethnic & Formal",
+    "Outerwear",
+    "Accessories",
+  ];
+
+  const toggleCat = (cat: GarmentCategory) => {
+    setSelectedCats((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const sup: Supplier = {
+      id: `sup-${Date.now()}`,
+      name: name.trim(),
+      contact: contact.trim() || "Operations",
+      email: email.trim() || "orders@supplier.example",
+      phone: phone.trim() || "+1 (555) 000-0000",
+      city: city.trim() || "Local Hub",
+      leadTimeDays: Math.max(1, Math.round(Number(leadTime) || 7)),
+      categories: selectedCats.length > 0 ? selectedCats : ["Men's"],
+    };
+    onSubmit(sup);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-base font-semibold text-slate-900">
+            {lang === "bn" ? "নতুন সাপ্লায়ার যোগ করুন" : "Add New Supplier"}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.payroll.close}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {lang === "bn" ? "সাপ্লায়ার / মিলের নাম *" : "Supplier / Mill Name *"}
+            </label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Bengal Loom Mills"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {lang === "bn" ? "যোগাযোগকারী ব্যক্তি" : "Contact Person"}
+              </label>
+              <input
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder="Manager name"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {lang === "bn" ? "শহর / ঠিকানা" : "City / Location"}
+              </label>
+              <input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Dhaka, BD"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.employees.email}
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="orders@mill.com"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t.employees.phone}
+              </label>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+880 1700..."
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {lang === "bn" ? "ডেলিভারি সময় (দিন)" : "Lead Time (days)"}
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={leadTime}
+              onChange={(e) => setLeadTime(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-2">
+              {lang === "bn" ? "সরবরাহকৃত ক্যাটাগরি" : "Supplied Categories"}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {allCategories.map((cat) => {
+                const active = selectedCats.includes(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => toggleCat(cat)}
+                    className={`px-2.5 py-1 text-xs rounded-md border transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#1E3A5F] text-white border-[#1E3A5F]"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {translateCategory(cat, lang)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              {t.employees.cancel}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+            >
+              {lang === "bn" ? "সাপ্লায়ার সংরক্ষণ করুন" : "Save Supplier"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+

@@ -1,0 +1,6 @@
+{
+  "name": "LoomLedger",
+  "description": "Employee management, payroll processing, garment inventory tracking, and AI operations agent for apparel retail shops.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

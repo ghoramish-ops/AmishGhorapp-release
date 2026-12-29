@@ -1,0 +1,178 @@
+import { Employee, GarmentItem, PayrollRecord, ShopState } from "../types";
+import { SEED_SHOP_STATE } from "../data/seed";
+
+const STORAGE_KEY = "loomledger_shop_state_v1";
+const LANG_STORAGE_KEY = "loomledger_lang_v1";
+
+export function loadLanguage(): "en" | "bn" {
+  try {
+    const val = localStorage.getItem(LANG_STORAGE_KEY);
+    return val === "bn" ? "bn" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+export function saveLanguage(lang: "en" | "bn"): void {
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadShopState(): ShopState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return SEED_SHOP_STATE;
+    const parsed = JSON.parse(raw) as Partial<ShopState>;
+    if (!parsed || !Array.isArray(parsed.employees) || !Array.isArray(parsed.inventory)) {
+      return SEED_SHOP_STATE;
+    }
+    return {
+      shopName: parsed.shopName || SEED_SHOP_STATE.shopName,
+      location: parsed.location || SEED_SHOP_STATE.location,
+      currency: parsed.currency || SEED_SHOP_STATE.currency,
+      currentPeriod: parsed.currentPeriod || SEED_SHOP_STATE.currentPeriod,
+      employees: parsed.employees,
+      payroll: Array.isArray(parsed.payroll) ? parsed.payroll : [],
+      inventory: parsed.inventory,
+      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+      suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : SEED_SHOP_STATE.suppliers,
+      purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
+    };
+  } catch {
+    return SEED_SHOP_STATE;
+  }
+}
+
+export function saveShopState(state: ShopState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
+
+export function resetShopState(): ShopState {
+  saveShopState(SEED_SHOP_STATE);
+  return SEED_SHOP_STATE;
+}
+
+export function formatCurrency(amount: number, currency = "USD"): string {
+  if (currency === "BDT") {
+    const formatted = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+    return `৳${formatted}`;
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+export function getGarmentTotalUnits(item: GarmentItem): number {
+  return Object.values(item.sizes).reduce((sum, qty) => sum + (Number(qty) || 0), 0);
+}
+
+export function getZeroStockSizes(item: GarmentItem): string[] {
+  return Object.entries(item.sizes)
+    .filter(([, qty]) => Number(qty) <= 0)
+    .map(([size]) => size);
+}
+
+export function isLowStockGarment(item: GarmentItem): boolean {
+  return getGarmentTotalUnits(item) <= item.reorderLevel;
+}
+
+export function getMarginPercent(costPrice: number, retailPrice: number): number {
+  if (retailPrice <= 0) return 0;
+  return Number((((retailPrice - costPrice) / retailPrice) * 100).toFixed(1));
+}
+
+export function computePayrollEntry(
+  employee: Employee,
+  period: string,
+  existing?: PayrollRecord
+): PayrollRecord {
+  const standardDays = 25;
+  const hourlyEquivalent =
+    employee.payType === "hourly" ? employee.baseRate : employee.baseRate / (standardDays * 8);
+
+  const basePay =
+    employee.payType === "hourly"
+      ? Number((employee.baseRate * employee.hoursWorkedMonth).toFixed(2))
+      : Number(
+          (
+            employee.baseRate *
+            Math.min(1, Math.max(0, employee.daysWorkedMonth / standardDays))
+          ).toFixed(2)
+        );
+
+  const overtimeHours = existing ? existing.overtimeHours : 0;
+  const overtimePay = Number((overtimeHours * hourlyEquivalent * 1.5).toFixed(2));
+  const commission = Number(((employee.monthlySales * employee.commissionRate) / 100).toFixed(2));
+  const bonus = existing ? existing.bonus : 0;
+  const deductions = existing
+    ? existing.deductions
+    : Number(((basePay + commission) * 0.1).toFixed(2));
+  const netPay = Number((basePay + overtimePay + commission + bonus - deductions).toFixed(2));
+
+  return {
+    id: existing?.id || `pay-${period.toLowerCase().replace(/\s+/g, "-")}-${employee.id}`,
+    employeeId: employee.id,
+    employeeName: employee.name,
+    role: employee.role,
+    department: employee.department,
+    period,
+    basePay,
+    overtimeHours,
+    overtimePay,
+    commission,
+    bonus,
+    deductions,
+    netPay,
+    status: existing?.status || "Draft",
+    paidAt: existing?.paidAt,
+  };
+}
+
+export function exportToCsv(filename: string, headers: string[], rows: Array<Array<string | number>>): void {
+  const escapeCell = (val: string | number) => {
+    const str = String(val ?? "");
+    if (/[",\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const csv = [
+    headers.map(escapeCell).join(","),
+    ...rows.map((row) => row.map(escapeCell).join(",")),
+  ].join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadTextFile(filename: string, content: string, mimeType = "text/plain;charset=utf-8"): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
