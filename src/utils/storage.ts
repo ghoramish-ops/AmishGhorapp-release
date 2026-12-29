@@ -1,12 +1,80 @@
-import { Employee, GarmentItem, PayrollRecord, ShopState } from "../types";
+import { AssistantSettings, ChatMessage, Employee, GarmentItem, PayrollRecord, ShopState } from "../types";
 import { SEED_SHOP_STATE } from "../data/seed";
 
-const STORAGE_KEY = "loomledger_shop_state_v1";
-const LANG_STORAGE_KEY = "loomledger_lang_v1";
+const STORAGE_KEY = "amishghor_shop_state_v1";
+const LEGACY_STORAGE_KEY = "loomledger_shop_state_v1";
+const LANG_STORAGE_KEY = "amishghor_lang_v1";
+const LEGACY_LANG_KEY = "loomledger_lang_v1";
+const CHAT_HISTORY_KEY = "amishghor_chat_history_v1";
+const ASSISTANT_SETTINGS_KEY = "amishghor_assistant_settings_v1";
+
+export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
+  enabled: true,
+  ollamaEnabled: false,
+  ollamaUrl: "http://localhost:11434",
+  ollamaModel: "llama3.2",
+};
+
+export function loadAssistantSettings(): AssistantSettings {
+  try {
+    const raw = localStorage.getItem(ASSISTANT_SETTINGS_KEY);
+    if (!raw) return DEFAULT_ASSISTANT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AssistantSettings>;
+    return {
+      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
+      ollamaEnabled: typeof parsed.ollamaEnabled === "boolean" ? parsed.ollamaEnabled : false,
+      ollamaUrl:
+        typeof parsed.ollamaUrl === "string" && parsed.ollamaUrl.trim()
+          ? parsed.ollamaUrl.trim().replace(/\/+$/, "")
+          : DEFAULT_ASSISTANT_SETTINGS.ollamaUrl,
+      ollamaModel:
+        typeof parsed.ollamaModel === "string" && parsed.ollamaModel.trim()
+          ? parsed.ollamaModel.trim()
+          : DEFAULT_ASSISTANT_SETTINGS.ollamaModel,
+    };
+  } catch {
+    return DEFAULT_ASSISTANT_SETTINGS;
+  }
+}
+
+export function saveAssistantSettings(settings: AssistantSettings): void {
+  try {
+    localStorage.setItem(ASSISTANT_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadChatHistory(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(CHAT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveChatHistory(messages: ChatMessage[]): void {
+  try {
+    localStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(messages.slice(-100)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearChatHistoryStorage(): void {
+  try {
+    localStorage.removeItem(CHAT_HISTORY_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 export function loadLanguage(): "en" | "bn" {
   try {
-    const val = localStorage.getItem(LANG_STORAGE_KEY);
+    const val = localStorage.getItem(LANG_STORAGE_KEY) ?? localStorage.getItem(LEGACY_LANG_KEY);
     return val === "bn" ? "bn" : "en";
   } catch {
     return "en";
@@ -23,7 +91,7 @@ export function saveLanguage(lang: "en" | "bn"): void {
 
 export function loadShopState(): ShopState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return SEED_SHOP_STATE;
     const parsed = JSON.parse(raw) as Partial<ShopState>;
     if (!parsed || !Array.isArray(parsed.employees) || !Array.isArray(parsed.inventory)) {

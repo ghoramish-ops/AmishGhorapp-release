@@ -11,6 +11,7 @@ import {
 
 interface OverviewViewProps {
   state: ShopState;
+  assistantEnabled?: boolean;
   onNavigate: (view: AppView) => void;
   onQuickRestock: (item: GarmentItem) => void;
   onOpenQuickSale: () => void;
@@ -27,6 +28,7 @@ const CATEGORIES: GarmentCategory[] = [
 
 export function OverviewView({
   state,
+  assistantEnabled = true,
   onNavigate,
   onQuickRestock,
   onOpenQuickSale,
@@ -93,14 +95,16 @@ export function OverviewView({
               </p>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate("agent")}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {t.overview.openAgentBtn}
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {assistantEnabled && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("agent")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {t.overview.openAgentBtn}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenQuickSale}

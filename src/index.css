@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Plus Jakarta Sans", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", "Noto Sans Bengali", ui-monospace, SFMono-Regular, monospace;
+  --font-display: system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", "SolaimanLipi", "Vrinda", sans-serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", "SolaimanLipi", "Vrinda", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Sans Bengali", monospace;
 
   --color-ink-950: #0F172A;
   --color-ink-900: #162235;

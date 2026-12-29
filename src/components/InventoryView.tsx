@@ -102,6 +102,7 @@ export function InventoryView({
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [editing, setEditing] = useState<GarmentItem | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<GarmentItem | null>(null);
+  const [confirmDeletePO, setConfirmDeletePO] = useState<PurchaseOrder | null>(null);
   const [showPOModal, setShowPOModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
 
@@ -560,7 +561,7 @@ export function InventoryView({
                             )}
                             <button
                               type="button"
-                              onClick={() => onDeletePO(po.id)}
+                              onClick={() => setConfirmDeletePO(po)}
                               aria-label={`Delete ${po.poNumber}`}
                               className="p-1.5 text-slate-400 hover:text-red-700 rounded-md cursor-pointer"
                             >
@@ -667,6 +668,42 @@ export function InventoryView({
                 onClick={() => {
                   onDeleteGarment(confirmDelete.id);
                   setConfirmDelete(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
+              >
+                {t.inventory.deleteBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safe Delete Purchase Order Modal */}
+      {confirmDeletePO && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-semibold text-slate-900">
+              {t.inventory.confirmDeletePoTitle}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {t.inventory.confirmDeletePoBody}{" "}
+              <span className="font-semibold text-slate-900">
+                ({confirmDeletePO.poNumber} · {confirmDeletePO.garmentName})
+              </span>
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePO(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                {t.employees.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeletePO(confirmDeletePO.id);
+                  setConfirmDeletePO(null);
                 }}
                 className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
               >

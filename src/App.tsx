@@ -7,7 +7,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Bot,
   DatabaseBackup,
-  Download,
   LayoutDashboard,
   Menu,
   Package,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   AppView,
+  AssistantSettings,
   AttendanceStatus,
   ChatMessage,
   Employee,
@@ -35,15 +35,22 @@ import {
 } from "./types";
 import { I18nContext, Language, TRANSLATIONS } from "./i18n/translations";
 import {
+  clearChatHistoryStorage,
   computePayrollEntry,
   downloadTextFile,
   formatCurrency,
+  loadAssistantSettings,
+  loadChatHistory,
   loadLanguage,
   loadShopState,
   resetShopState,
+  saveAssistantSettings,
+  saveChatHistory,
   saveLanguage,
   saveShopState,
 } from "./utils/storage";
+import { buildStandaloneAssistantHtml } from "./utils/exportStandaloneHtml";
+import { OllamaConnectionResult, testOllamaConnection } from "./utils/assistantEngine";
 
 import { OverviewView } from "./components/OverviewView";
 import { EmployeesView } from "./components/EmployeesView";
@@ -64,7 +71,10 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadChatHistory());
+  const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(() =>
+    loadAssistantSettings()
+  );
   const [toast, setToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -84,6 +94,14 @@ export default function App() {
     saveShopState(state);
   }, [state]);
 
+  useEffect(() => {
+    saveChatHistory(messages);
+  }, [messages]);
+
+  useEffect(() => {
+    saveAssistantSettings(assistantSettings);
+  }, [assistantSettings]);
+
   const showToast = (text: string) => {
     setToast(text);
     window.setTimeout(() => {
@@ -100,7 +118,9 @@ export default function App() {
     { id: "employees", label: t.nav.employees, icon: Users },
     { id: "payroll", label: t.nav.payroll, icon: Wallet },
     { id: "inventory", label: t.nav.inventory, icon: Package },
-    { id: "agent", label: t.nav.agent, icon: Bot },
+    ...(assistantSettings.enabled
+      ? [{ id: "agent" as AppView, label: t.nav.agent, icon: Bot }]
+      : []),
   ];
 
   // Employee Handlers
@@ -390,9 +410,9 @@ export default function App() {
     showToast(lang === "bn" ? `সাপ্লায়ার যুক্ত হয়েছে: ${supplier.name}` : `Added supplier: ${supplier.name}`);
   };
 
-  // AI Agent Action Execution
+  // Assistant Action Execution (Confirmation Required)
   const handleApplyAgentAction = (messageId: string, action: ProposedAgentAction) => {
-    if (action.applied) return;
+    if (action.applied || action.dismissed) return;
     const p = action.payload;
 
     if (action.type === "adjust_stock") {
@@ -402,7 +422,7 @@ export default function App() {
         String(p.size || "Free"),
         delta,
         delta >= 0 ? "Restock" : "Sale",
-        String(p.reason || "Applied via AI Shop Agent")
+        String(p.reason || "Applied via Offline Business Assistant")
       );
     } else if (action.type === "create_purchase_order") {
       const qty = Math.max(1, Math.round(Number(p.quantity) || 10));
@@ -418,7 +438,7 @@ export default function App() {
         unitCost,
         totalCost: Number((qty * unitCost).toFixed(2)),
         status: "Draft",
-        notes: String(p.notes || "Drafted by AI Shop Agent"),
+        notes: String(p.notes || "Drafted by Offline Business Assistant"),
       });
     } else if (action.type === "apply_payroll_bonus") {
       const empId = String(p.employeeId || "");
@@ -435,6 +455,13 @@ export default function App() {
         });
         showToast(`${t.toasts.markedPayroll}: ${existing.employeeName}`);
       }
+    } else if (action.type === "update_attendance") {
+      const empId = String(p.employeeId || "");
+      const status = (p.status as AttendanceStatus) || "Present";
+      if (empId) {
+        handleUpdateAttendance(empId, status);
+        showToast(`${t.employees.colTodayAtt}: ${String(p.employeeName || "")} (${status})`);
+      }
     }
 
     setMessages((prev) =>
@@ -449,6 +476,31 @@ export default function App() {
           : m
       )
     );
+  };
+
+  const handleDismissAgentAction = (messageId: string, actionId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              proposedActions: m.proposedActions?.map((a) =>
+                a.id === actionId ? { ...a, dismissed: true } : a
+              ),
+            }
+          : m
+      )
+    );
+  };
+
+  const handleDownloadStandaloneHtml = () => {
+    const html = buildStandaloneAssistantHtml(state, lang, assistantSettings);
+    downloadTextFile(
+      `amishghor-offline-assistant-${new Date().toISOString().slice(0, 10)}.html`,
+      html,
+      "text/html;charset=utf-8"
+    );
+    showToast(t.toasts.exportedHtml);
   };
 
   // Backup / Export / Reset
@@ -484,6 +536,7 @@ export default function App() {
     const fresh = resetShopState();
     setState(fresh);
     setMessages([]);
+    clearChatHistoryStorage();
     setShowResetConfirm(false);
     showToast(t.toasts.resetSample);
   };
@@ -689,6 +742,7 @@ export default function App() {
             {activeView === "overview" && (
               <OverviewView
                 state={state}
+                assistantEnabled={assistantSettings.enabled}
                 onNavigate={setActiveView}
                 onOpenQuickSale={() => setShowQuickSale(true)}
                 onQuickRestock={(item) => {
@@ -756,9 +810,19 @@ export default function App() {
               <AgentView
                 state={state}
                 messages={messages}
+                assistantSettings={assistantSettings}
+                onUpdateAssistantSettings={(next) => {
+                  setAssistantSettings(next);
+                  showToast(t.toasts.savedSettings);
+                }}
                 onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
                 onApplyAction={handleApplyAgentAction}
-                onClearChat={() => setMessages([])}
+                onDismissAction={handleDismissAgentAction}
+                onClearChat={() => {
+                  setMessages([]);
+                  clearChatHistoryStorage();
+                }}
+                onDownloadStandaloneHtml={handleDownloadStandaloneHtml}
               />
             )}
           </main>
@@ -781,9 +845,14 @@ export default function App() {
         {showSettings && (
           <ShopSettingsModal
             state={state}
+            assistantSettings={assistantSettings}
             onClose={() => setShowSettings(false)}
-            onSave={(updates) => {
+            onSave={(updates, nextAssistant) => {
               setState((prev) => ({ ...prev, ...updates }));
+              setAssistantSettings(nextAssistant);
+              if (!nextAssistant.enabled && activeView === "agent") {
+                setActiveView("overview");
+              }
               setShowSettings(false);
               showToast(t.toasts.savedSettings);
             }}
@@ -973,12 +1042,14 @@ function QuickSaleModal({
 
 function ShopSettingsModal({
   state,
+  assistantSettings,
   onClose,
   onSave,
 }: {
   state: ShopState;
+  assistantSettings: AssistantSettings;
   onClose: () => void;
-  onSave: (updates: Partial<ShopState>) => void;
+  onSave: (updates: Partial<ShopState>, nextAssistant: AssistantSettings) => void;
 }) {
   const t = TRANSLATIONS[loadLanguage()];
   const [shopName, setShopName] = useState(state.shopName);
@@ -986,19 +1057,42 @@ function ShopSettingsModal({
   const [currency, setCurrency] = useState(state.currency);
   const [currentPeriod, setCurrentPeriod] = useState(state.currentPeriod);
 
+  const [enabled, setEnabled] = useState(assistantSettings.enabled);
+  const [ollamaEnabled, setOllamaEnabled] = useState(assistantSettings.ollamaEnabled);
+  const [ollamaUrl, setOllamaUrl] = useState(assistantSettings.ollamaUrl);
+  const [ollamaModel, setOllamaModel] = useState(assistantSettings.ollamaModel);
+  const [testingOllama, setTestingOllama] = useState(false);
+  const [ollamaResult, setOllamaResult] = useState<OllamaConnectionResult | null>(null);
+
+  const handleTest = async () => {
+    setTestingOllama(true);
+    setOllamaResult(null);
+    const res = await testOllamaConnection(ollamaUrl);
+    setOllamaResult(res);
+    setTestingOllama(false);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({
-      shopName: shopName.trim() || state.shopName,
-      location: location.trim() || state.location,
-      currency,
-      currentPeriod: currentPeriod.trim() || state.currentPeriod,
-    });
+    onSave(
+      {
+        shopName: shopName.trim() || state.shopName,
+        location: location.trim() || state.location,
+        currency,
+        currentPeriod: currentPeriod.trim() || state.currentPeriod,
+      },
+      {
+        enabled,
+        ollamaEnabled,
+        ollamaUrl: ollamaUrl.trim().replace(/\/+$/, "") || "http://localhost:11434",
+        ollamaModel: ollamaModel.trim() || "llama3.2",
+      }
+    );
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">{t.settings.title}</h3>
           <button
@@ -1059,6 +1153,79 @@ function ShopSettingsModal({
                 onChange={(e) => setCurrentPeriod(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
               />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 space-y-3">
+            <h4 className="text-xs font-semibold text-slate-800">
+              {t.settings.assistantSectionTitle}
+            </h4>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                className="w-4 h-4 accent-[#1E3A5F] rounded cursor-pointer"
+              />
+              <span>{t.settings.assistantEnabled}</span>
+            </label>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ollamaEnabled}
+                onChange={(e) => setOllamaEnabled(e.target.checked)}
+                className="w-4 h-4 accent-[#1E3A5F] rounded cursor-pointer"
+              />
+              <span>{t.settings.ollamaEnabled}</span>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {t.settings.ollamaUrl}
+                </label>
+                <input
+                  value={ollamaUrl}
+                  onChange={(e) => setOllamaUrl(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {t.settings.ollamaModel}
+                </label>
+                <input
+                  value={ollamaModel}
+                  onChange={(e) => setOllamaModel(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={testingOllama}
+                onClick={() => void handleTest()}
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md cursor-pointer disabled:opacity-60"
+              >
+                {testingOllama ? t.settings.testingConnection : t.settings.testConnection}
+              </button>
+              {ollamaResult && (
+                <span
+                  className={`text-xs font-medium ${
+                    ollamaResult.ok ? "text-emerald-700" : "text-amber-700"
+                  }`}
+                >
+                  {ollamaResult.ok
+                    ? `${t.settings.ollamaConnected}: ${
+                        ollamaResult.models.slice(0, 3).join(", ") || "0 models"
+                      }`
+                    : ollamaResult.error || t.settings.ollamaFailed}
+                </span>
+              )}
             </div>
           </div>
 

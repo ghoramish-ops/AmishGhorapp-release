@@ -122,13 +122,21 @@ export interface PurchaseOrder {
   receivedAt?: string;
 }
 
+export interface AssistantSettings {
+  enabled: boolean;
+  ollamaEnabled: boolean;
+  ollamaUrl: string;
+  ollamaModel: string;
+}
+
 export interface ProposedAgentAction {
   id: string;
-  type: "adjust_stock" | "create_purchase_order" | "apply_payroll_bonus";
+  type: "adjust_stock" | "create_purchase_order" | "apply_payroll_bonus" | "update_attendance";
   title: string;
   summary: string;
   payload: Record<string, unknown>;
   applied?: boolean;
+  dismissed?: boolean;
 }
 
 export interface ChatMessage {
@@ -136,6 +144,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   timestamp: string;
+  source?: "offline-rules" | "ollama" | "ollama-fallback";
   toolsUsed?: string[];
   proposedActions?: ProposedAgentAction[];
   error?: boolean;
