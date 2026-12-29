@@ -1,8 +1,8 @@
 import { ShopState } from "../types";
 import { Language } from "../i18n/translations";
 
-export function getInstantLocalAnswer(rawQuery: string, state: ShopState, lang: Language): string | null {
-  const q = rawQuery.toLowerCase();
+export function getInstantLocalAnswer(rawQuery: string, state: ShopState, lang: Language): string {
+  const q = rawQuery.toLowerCase().trim();
   const bn = lang === "bn" || /[\u0980-\u09FF]/.test(rawQuery);
 
   const units = (g: { sizes?: Record<string, number> }) =>
@@ -112,5 +112,35 @@ export function getInstantLocalAnswer(rawQuery: string, state: ShopState, lang: 
     return headline + list;
   }
 
-  return null;
+  // General keyword search matching garments or employees
+  const matchedGarments = (state.inventory || []).filter((g) =>
+    `${g.sku} ${g.name} ${g.fabric} ${g.color} ${g.category} ${g.subType}`.toLowerCase().includes(q)
+  );
+  const matchedStaff = (state.employees || []).filter((e) =>
+    `${e.name} ${e.role} ${e.department}`.toLowerCase().includes(q)
+  );
+
+  if (matchedGarments.length > 0 || matchedStaff.length > 0) {
+    let res = "";
+    if (matchedGarments.length > 0) {
+      res += (bn ? "মিলে যাওয়া পোশাক:\n" : "Matching Garments:\n") +
+        matchedGarments.slice(0, 8).map((g) => `• ${g.sku} — ${g.name} (${g.fabric}, ${g.color}): মোট ${units(g)} পিস @ ${fmt(g.retailPrice)}`).join("\n") + "\n\n";
+    }
+    if (matchedStaff.length > 0) {
+      res += (bn ? "মিলে যাওয়া কর্মচারী:\n" : "Matching Employees:\n") +
+        matchedStaff.slice(0, 8).map((e) => `• ${e.name} (${e.role}, ${e.department}) — ${e.attendanceToday}`).join("\n");
+    }
+    return res.trim();
+  }
+
+  // Default instant store overview so 100% of queries answer instantly in 0ms
+  const totalStaff = (state.employees || []).length;
+  const presentToday = (state.employees || []).filter((e) => e.attendanceToday === "Present").length;
+  let totalUnits = 0;
+  let retailVal = 0;
+  (state.inventory || []).forEach((g) => { totalUnits += units(g); retailVal += units(g) * g.retailPrice; });
+
+  return bn
+    ? `(${state.shopName} শপ আপডেট):\n• সক্রিয় কর্মী: ${totalStaff} জন (আজ উপস্থিত ${presentToday} জন)\n• মোট পোশাক স্টক: ${totalUnits} পিস (বিক্রয়মূল্য ${fmt(retailVal)})\n• চলতি মাস: ${state.currentPeriod}\n\nআপনার যেকোনো প্রশ্ন বা হিসাবের জন্য উপরে এক-ক্লিক বাটনগুলোতে চাপুন অথবা নির্দিষ্ট বিষয় (স্টক, হাজিরা, বেতন) লিখে সার্চ করুন।`
+    : `(${state.shopName} Store Overview):\n• Active Staff: ${totalStaff} (${presentToday} present today)\n• Total Garment Stock: ${totalUnits} units (${fmt(retailVal)})\n• Active Period: ${state.currentPeriod}\n\nTap any quick action card above or ask about stock, attendance, payroll, or staff.`;
 }
