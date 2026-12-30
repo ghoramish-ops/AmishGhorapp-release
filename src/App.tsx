@@ -886,7 +886,7 @@ export default function App() {
 
   return (
     <I18nContext.Provider value={{ lang, setLang, t }}>
-      <div className="min-h-screen bg-[#F5F5F7] flex text-slate-900">
+      <div className="min-h-screen bg-[#F4F6F9] flex text-slate-900">
         {/* Mobile Sidebar Backdrop */}
         {mobileMenuOpen && (
           <div
@@ -897,19 +897,19 @@ export default function App() {
 
         {/* Left Workspace Sidebar */}
         <aside
-          className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-60 bg-white/95 backdrop-blur-xl border-r border-slate-200/80 flex flex-col justify-between transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white/95 backdrop-blur-xl border-r border-slate-200/80 flex flex-col justify-between transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
         >
           <div>
-            <div className="h-14 lg:h-16 px-5 border-b border-slate-200/80 flex items-center justify-between">
+            <div className="h-14 lg:h-[76px] px-5 border-b border-slate-200/80 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => {
                   setActiveView("overview");
                   setMobileMenuOpen(false);
                 }}
-                className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer apple-press"
+                className="text-[19px] font-extrabold tracking-[-0.045em] text-[#17263C] whitespace-nowrap shrink-0 cursor-pointer apple-press"
               >
                 {t.brandName}
               </button>
@@ -935,10 +935,11 @@ export default function App() {
                       setActiveView(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer apple-press ${
+                    aria-current={active ? "page" : undefined}
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer apple-press ${
                       active
-                        ? "bg-[#1E3A5F] text-white shadow-sm"
-                        : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900"
+                        ? "bg-[#244B70] text-white shadow-[0_5px_14px_rgba(36,75,112,0.18)]"
+                        : "text-slate-600 hover:bg-[#EDF3F8] hover:text-[#17263C]"
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -1004,7 +1005,7 @@ export default function App() {
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="no-print sticky top-0 z-20 h-14 lg:h-16 bg-white/85 backdrop-blur-xl border-b border-slate-200/80 px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+          <header className="no-print sticky top-0 z-20 h-14 lg:h-[76px] bg-white/90 backdrop-blur-xl border-b border-slate-200/80 px-3 sm:px-5 lg:px-9 flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -1079,7 +1080,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 p-3 sm:p-4 lg:p-8 max-w-[1360px] w-full mx-auto space-y-5">
+          <main className="flex-1 p-3 sm:p-5 lg:p-8 xl:p-9 max-w-[1500px] w-full mx-auto space-y-5 lg:space-y-6">
             <PageDashboardStrip
               state={state}
               activeView={activeView}
