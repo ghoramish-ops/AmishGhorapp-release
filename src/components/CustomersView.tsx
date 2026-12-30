@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
+  ArrowUpRight,
   Edit3,
   Mail,
   MapPin,
@@ -9,6 +10,7 @@ import {
   Ruler,
   Search,
   Trash2,
+  TrendingUp,
   Users,
   X,
 } from "lucide-react";
@@ -39,6 +41,7 @@ export function CustomersView({
   const bn = lang === "bn";
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [measuredOnly, setMeasuredOnly] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [printingCustomer, setPrintingCustomer] = useState<Customer | null>(null);
@@ -76,27 +79,31 @@ export function CustomersView({
     return stats;
   }, [sales, orders]);
 
-  const measuredCount = customers.filter(
-    (c) =>
+  const hasCustomerMeasurements = (c: Customer) =>
+    Boolean(
       c.measurements &&
-      Object.entries(c.measurements).some(
-        ([k, v]) => k !== "fitPreference" && k !== "notes" && v !== undefined
-      )
-  ).length;
+        Object.entries(c.measurements).some(
+          ([k, v]) => k !== "fitPreference" && k !== "notes" && v !== undefined
+        )
+    );
+
+  const measuredCount = customers.filter(hasCustomerMeasurements).length;
 
   const totalCustomerSpend = [...customerStats.values()].reduce((s, x) => s + x.spent, 0);
 
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return customers.filter(
-      (c) =>
-        !q ||
+    return customers.filter((c) => {
+      if (measuredOnly && !hasCustomerMeasurements(c)) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
         (c.address && c.address.toLowerCase().includes(q)) ||
         (c.email && c.email.toLowerCase().includes(q))
-    );
-  }, [customers, searchQuery]);
+      );
+    });
+  }, [customers, searchQuery, measuredOnly]);
 
   const handleOpenAdd = () => {
     setEditingCustomer(null);
@@ -171,41 +178,104 @@ export function CustomersView({
   return (
     <div className="space-y-6">
       {/* Page KPI Dashboard */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 apple-surface rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-slate-100 overflow-hidden">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "মোট নিবন্ধিত গ্রাহক" : "Total CRM Profiles"}
+      {(() => {
+        const fitPct =
+          customers.length > 0 ? Math.min(100, Math.round((measuredCount / customers.length) * 100)) : 0;
+        const activeBuyersCount = [...customerStats.values()].filter((x) => x.invoices > 0).length;
+        const buyerPct =
+          customers.length > 0 ? Math.min(100, Math.round((activeBuyersCount / customers.length) * 100)) : 0;
+
+        return (
+          <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-1 sm:grid-cols-3 gap-px bg-slate-200/70">
+            <button
+              type="button"
+              onClick={() => {
+                setMeasuredOnly(false);
+                setSearchQuery("");
+              }}
+              className="group text-left bg-white p-5 hover:bg-slate-50/90 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "মোট নিবন্ধিত গ্রাহক" : "Total CRM Profiles"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+                  <Users className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+                  {customers.length}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 text-xs text-slate-500">
+                {bn ? "লোকাল স্টোর ডিরেক্টরি" : "Local store client directory"}
+                {(measuredOnly || searchQuery) &&
+                  (bn ? " · ফিল্টার রিসেট" : " · click to reset")}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMeasuredOnly((v) => !v)}
+              className={`group text-left p-5 transition-colors cursor-pointer ${
+                measuredOnly
+                  ? "bg-slate-50 ring-2 ring-inset ring-[#1E3A5F]/40"
+                  : "bg-white hover:bg-slate-50/90"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "সংরক্ষিত টেইলরিং মাপ" : "Saved Tailoring Fits"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-slate-100 text-[#1E3A5F]">
+                  <Ruler className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold text-[#1E3A5F] font-mono tabular-nums">
+                  {measuredCount}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
+                  style={{ width: `${fitPct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                {fitPct}% {bn ? "বিসপোক মাপ সংরক্ষিত" : "profiles measured"}
+                {measuredOnly ? (bn ? " · ফিল্টার চালু" : " · filtered") : ""}
+              </div>
+            </button>
+
+            <div className="bg-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "গ্রাহক-ভিত্তিক বিক্রয়" : "Linked Client Revenue"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
+                {formatCurrency(totalCustomerSpend, currency)}
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                  style={{ width: `${buyerPct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                {activeBuyersCount} {bn ? "জন সক্রিয় ক্রেতা · সম্পন্ন POS" : "active buyers · completed POS"}
+              </div>
+            </div>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {customers.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {bn ? "লোকাল স্টোর ডিরেক্টরি" : "Local store client directory"}
-          </div>
-        </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "সংরক্ষিত টেইলরিং মাপ" : "Saved Tailoring Fits"}
-          </div>
-          <div className="mt-1.5 text-2xl font-semibold text-[#1E3A5F] font-mono tabular-nums">
-            {measuredCount}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {bn ? "বিসপোক ও অল্টারেশনের জন্য" : "Ready for bespoke & alterations"}
-          </div>
-        </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "গ্রাহক-ভিত্তিক বিক্রয়" : "Linked Client Revenue"}
-          </div>
-          <div className="mt-1.5 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
-            {formatCurrency(totalCustomerSpend, currency)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {bn ? "সম্পন্ন POS ইনভয়েস থেকে" : "From completed POS invoices"}
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Header & Search */}
       <div className="apple-surface rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -266,12 +336,23 @@ export function CustomersView({
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-slate-900 truncate">{cust.name}</h3>
-                      <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                        {st.invoices} {bn ? "বিক্রয়" : "sales"} · {st.orders}{" "}
-                        {bn ? "অর্ডার" : "orders"} · {formatCurrency(st.spent, currency)}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200/80 text-xs font-semibold text-[#1E3A5F] flex items-center justify-center shrink-0">
+                        {cust.name
+                          .split(" ")
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((p) => p[0])
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">{cust.name}</h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          {st.invoices} {bn ? "বিক্রয়" : "sales"} · {st.orders}{" "}
+                          {bn ? "অর্ডার" : "orders"} · {formatCurrency(st.spent, currency)}
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button

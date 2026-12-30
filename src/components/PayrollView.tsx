@@ -124,41 +124,72 @@ export function PayrollView({
   return (
     <div className="space-y-5">
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.payroll.totalBase}</div>
-          <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-slate-900">
-            {formatCurrency(totals.base, currency)}
+      {(() => {
+        const totalRecs = Math.max(1, allPeriodRecords.length);
+        const paidPct = Math.round((statusCounts.paid / totalRecs) * 100);
+        const approvedPct = Math.round((statusCounts.approved / totalRecs) * 100);
+        const draftPct = Math.max(0, 100 - paidPct - approvedPct);
+
+        return (
+          <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-5 gap-px bg-slate-200/70">
+            <div className="bg-white p-4">
+              <div className="text-xs font-medium text-slate-500">{t.payroll.totalBase}</div>
+              <div className="mt-1.5 text-lg font-semibold font-mono tabular-nums text-slate-900">
+                {formatCurrency(totals.base, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {allPeriodRecords.length} {lang === "bn" ? "জন কর্মী" : "staff entries"}
+              </div>
+            </div>
+            <div className="bg-white p-4">
+              <div className="text-xs font-medium text-slate-500">{t.payroll.overtime}</div>
+              <div className="mt-1.5 text-lg font-semibold font-mono tabular-nums text-slate-900">
+                {formatCurrency(totals.overtime, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                {lang === "bn" ? "অতিরিক্ত কর্মঘণ্টা" : "Overtime hours pay"}
+              </div>
+            </div>
+            <div className="bg-white p-4">
+              <div className="text-xs font-medium text-slate-500">{t.payroll.commBonus}</div>
+              <div className="mt-1.5 text-lg font-semibold font-mono tabular-nums text-emerald-700">
+                {formatCurrency(totals.commission + totals.bonus, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                {lang === "bn" ? "কমিশন + উৎসব বোনাস" : "Sales comm. + bonus"}
+              </div>
+            </div>
+            <div className="bg-white p-4">
+              <div className="text-xs font-medium text-slate-500">{t.payroll.deductions}</div>
+              <div className="mt-1.5 text-lg font-semibold font-mono tabular-nums text-red-700">
+                -{formatCurrency(totals.deductions, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                {lang === "bn" ? "অগ্রিম / কর্তন" : "Advances & deductions"}
+              </div>
+            </div>
+            <div className="p-4 col-span-2 lg:col-span-1 bg-slate-50/85">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">{t.payroll.netDisbursement}</span>
+                <span className="text-[11px] font-mono tabular-nums text-emerald-700 font-medium">
+                  {paidPct}% {lang === "bn" ? "পরিশোধ" : "paid"}
+                </span>
+              </div>
+              <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-[#1E3A5F]">
+                {formatCurrency(totals.net, currency)}
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden flex">
+                <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${paidPct}%` }} />
+                <div className="h-full bg-[#1E3A5F] transition-all duration-300" style={{ width: `${approvedPct}%` }} />
+                <div className="h-full bg-amber-400 transition-all duration-300" style={{ width: `${draftPct}%` }} />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                {lang === "bn" ? "গ্রস" : "Gross"}: {formatCurrency(totals.base + totals.overtime + totals.commission + totals.bonus, currency)}
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.payroll.overtime}</div>
-          <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-slate-900">
-            {formatCurrency(totals.overtime, currency)}
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.payroll.commBonus}</div>
-          <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-emerald-700">
-            {formatCurrency(totals.commission + totals.bonus, currency)}
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{t.payroll.deductions}</div>
-          <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-red-700">
-            -{formatCurrency(totals.deductions, currency)}
-          </div>
-        </div>
-        <div className="p-4 col-span-2 lg:col-span-1 bg-slate-50/70">
-          <div className="text-xs font-medium text-slate-600">{t.payroll.netDisbursement}</div>
-          <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-[#1E3A5F]">
-            {formatCurrency(totals.net, currency)}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {lang === "bn" ? "গ্রস" : "Gross"}: {formatCurrency(totals.base + totals.overtime + totals.commission + totals.bonus, currency)}
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Controls Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -238,24 +269,52 @@ export function PayrollView({
               : "Note: “Paid” is a payroll record status, not a verified bank/payment transaction."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-          <span className="px-2 py-1 rounded-md bg-slate-100 border border-slate-200">
-            {lang === "bn" ? "রেকর্ড" : "Records"}: <span className="font-semibold tabular-nums">{allPeriodRecords.length}</span>
-          </span>
-          <span className="px-2 py-1 rounded-md bg-amber-50 border border-amber-100 text-amber-800">
-            {translatePayrollStatus("Draft", lang)}: <span className="font-semibold tabular-nums">{statusCounts.draft}</span>
-          </span>
-          <span className="px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-[#1E3A5F]">
-            {translatePayrollStatus("Approved", lang)}: <span className="font-semibold tabular-nums">{statusCounts.approved}</span>
-          </span>
-          <span className="px-2 py-1 rounded-md bg-emerald-50 border border-emerald-100 text-emerald-800">
-            {translatePayrollStatus("Paid", lang)}: <span className="font-semibold tabular-nums">{statusCounts.paid}</span>
-          </span>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <button
+            type="button"
+            onClick={() => setStatusFilter("All")}
+            className={`transition-colors cursor-pointer ${
+              statusFilter === "All" ? "font-semibold text-slate-900 underline underline-offset-4" : "hover:text-slate-900"
+            }`}
+          >
+            {lang === "bn" ? "রেকর্ড" : "Records"}: <span className="font-mono font-semibold tabular-nums">{allPeriodRecords.length}</span>
+          </button>
+          <span className="text-slate-300">·</span>
+          <button
+            type="button"
+            onClick={() => setStatusFilter((curr) => (curr === "Draft" ? "All" : "Draft"))}
+            className={`inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              statusFilter === "Draft" ? "font-semibold text-amber-800 underline underline-offset-4" : "text-amber-700 hover:text-amber-900"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            {translatePayrollStatus("Draft", lang)}: <span className="font-mono font-semibold tabular-nums">{statusCounts.draft}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter((curr) => (curr === "Approved" ? "All" : "Approved"))}
+            className={`inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              statusFilter === "Approved" ? "font-semibold text-[#1E3A5F] underline underline-offset-4" : "text-[#1E3A5F] hover:text-slate-900"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1E3A5F]" />
+            {translatePayrollStatus("Approved", lang)}: <span className="font-mono font-semibold tabular-nums">{statusCounts.approved}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter((curr) => (curr === "Paid" ? "All" : "Paid"))}
+            className={`inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              statusFilter === "Paid" ? "font-semibold text-emerald-800 underline underline-offset-4" : "text-emerald-700 hover:text-emerald-900"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            {translatePayrollStatus("Paid", lang)}: <span className="font-mono font-semibold tabular-nums">{statusCounts.paid}</span>
+          </button>
         </div>
       </div>
 
       {/* Payroll Ledger Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="apple-surface rounded-2xl overflow-hidden">
         {periodRecords.length === 0 ? (
           <div className="p-10 text-center">
             <p className="text-sm text-slate-600">
@@ -386,8 +445,8 @@ export function PayrollView({
 
       {/* Printable Payslip Modal */}
       {payslipRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-modal-enter">
             <div className="no-print px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">{t.payroll.payslipTitle}</h3>
               <button

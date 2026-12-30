@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Plus, ReceiptText, RotateCcw, ShoppingCart, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Plus, ReceiptText, RotateCcw, ShoppingBag, ShoppingCart, Trash2, Users, X } from "lucide-react";
 import { Customer, GarmentItem, OrderRecord, OrderStatus, PaymentMethod, SaleLine, SaleRecord, SaleStatus } from "../types";
 import { exportToCsv, formatCurrency, formatDateTime, getGarmentTotalUnits } from "../utils/storage";
 import { useI18n } from "../i18n/translations";
@@ -92,11 +92,56 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
   };
 
   const salesTotal = sales.filter(s=>s.status==="Completed").reduce((s,r)=>s+r.total,0);
+  const completedCount = sales.filter(s=>s.status==="Completed").length;
+  const openOrdersCount = orders.filter(o=>o.status!=="Delivered"&&o.status!=="Cancelled").length;
+  const completedShare = sales.length > 0 ? Math.round((completedCount / sales.length) * 100) : 100;
+  const avgTicket = completedCount > 0 ? salesTotal / completedCount : 0;
   const exportSales = () => exportToCsv(`sales-${new Date().toISOString().slice(0,10)}.csv`,
     ["Invoice","Date","Customer","Payment","Status","Subtotal","Discount","Total","Items"],
     sales.map(s=>[s.invoiceNumber, s.createdAt, s.customerName, s.paymentMethod, s.status, s.subtotal, s.discountAmount, s.total, s.items.map(i=>`${i.sku}/${i.size}x${i.quantity}`).join(" | ")]));
 
   return <div className="space-y-5">
+    <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-1 sm:grid-cols-3 gap-px bg-slate-200/70">
+      <button type="button" onClick={()=>setTab("history")} className={`group text-left p-4 transition-colors cursor-pointer ${tab==="history"?"bg-emerald-50/45 ring-2 ring-inset ring-emerald-500/35":"bg-white hover:bg-slate-50/90"}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-slate-500">{bn?"POS বিক্রয় আয়":"POS Revenue"}</span>
+          <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700"><ReceiptText className="w-3.5 h-3.5"/></span>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <span className="text-xl font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(salesTotal,currency)}</span>
+          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity"/>
+        </div>
+        <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+          <div className="h-full bg-emerald-500 rounded-full transition-all duration-300" style={{width:`${completedShare}%`}}/>
+        </div>
+        <div className="text-[11px] text-slate-500 mt-1 tabular-nums">{completedCount} {bn?"টি ইনভয়েস · গড়":"invoices · avg"} {formatCurrency(avgTicket,currency)}</div>
+      </button>
+
+      <button type="button" onClick={()=>setTab("orders")} className={`group text-left p-4 transition-colors cursor-pointer ${tab==="orders"?"bg-amber-50/45 ring-2 ring-inset ring-amber-400/45":"bg-white hover:bg-slate-50/90"}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-slate-500">{bn?"সক্রিয় / চলমান অর্ডার":"Active Orders"}</span>
+          <span className="p-1.5 rounded-lg bg-amber-50 text-amber-700"><ShoppingBag className="w-3.5 h-3.5"/></span>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <span className="text-xl font-semibold text-slate-900 font-mono tabular-nums">{openOrdersCount}</span>
+          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity"/>
+        </div>
+        <div className="text-[11px] text-slate-500 mt-1 tabular-nums">{orders.length} {bn?"টি মোট অর্ডার রেকর্ড":"total recorded orders"}</div>
+      </button>
+
+      <button type="button" onClick={()=>setTab("customers")} className={`group text-left p-4 transition-colors cursor-pointer ${tab==="customers"?"bg-slate-50 ring-2 ring-inset ring-[#1E3A5F]/35":"bg-white hover:bg-slate-50/90"}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-slate-500">{bn?"নিবন্ধিত গ্রাহক":"Customer Directory"}</span>
+          <span className="p-1.5 rounded-lg bg-slate-100 text-[#1E3A5F]"><Users className="w-3.5 h-3.5"/></span>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <span className="text-xl font-semibold text-[#1E3A5F] font-mono tabular-nums">{customers.length}</span>
+          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity"/>
+        </div>
+        <div className="text-[11px] text-slate-500 mt-1">{bn?"POS ও অর্ডারে সংযুক্ত":"Linked to POS & orders"}</div>
+      </button>
+    </div>
+
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
         {(["pos","history","customers","orders"] as const).map(k => (
@@ -109,7 +154,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
     </div>
 
     {tab==="pos" && <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="lg:col-span-7 apple-surface rounded-2xl p-5 space-y-4">
         <h3 className="text-base font-semibold text-slate-900">{bn?"মাল্টি-আইটেম কার্ট (বাস্তব স্টক)":"Multi-item cart (real stock)"}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-3">
@@ -143,7 +188,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
         </div>
       </section>
 
-      <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="lg:col-span-5 apple-surface rounded-2xl p-5 space-y-4">
         <h3 className="text-base font-semibold text-slate-900">{bn?"চেকআউট / ইনভয়েস":"Checkout / Invoice"}</h3>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">{bn?"গ্রাহক (ঐচ্ছিক)":"Customer (optional)"}</label>
@@ -165,7 +210,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
       </section>
     </div>}
 
-    {tab==="history" && <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+    {tab==="history" && <section className="apple-surface rounded-2xl overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3"><div><h3 className="text-base font-semibold text-slate-900">{bn?"বিক্রয় ইতিহাস / ইনভয়েস":"Sales history / invoices"}</h3><p className="text-xs text-slate-500">{bn?"রিটার্ন/বাতিল করলে স্টক ফেরত যাবে।":"Return/cancel restores stock."}</p></div><button type="button" onClick={exportSales} className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg cursor-pointer">CSV</button></div>
       <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200"><th className="text-left px-4 py-3">Invoice</th><th className="text-left px-3 py-3">{bn?"তারিখ":"Date"}</th><th className="text-left px-3 py-3">{bn?"গ্রাহক":"Customer"}</th><th className="text-left px-3 py-3">{bn?"পেমেন্ট":"Payment"}</th><th className="text-right px-3 py-3">{bn?"মোট":"Total"}</th><th className="text-left px-3 py-3">Status</th><th className="text-right px-4 py-3">Action</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{sales.length===0 ? <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">{bn?"এখনও কোনো বিক্রয় নেই।":"No sales recorded yet."}</td></tr> : sales.map(s=>(
@@ -173,7 +218,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
       ))}</tbody></table></div>
     </section>}
 
-    {tab==="customers" && <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+    {tab==="customers" && <section className="apple-surface rounded-2xl p-5 space-y-4">
       <h3 className="text-base font-semibold text-slate-900">{bn?"গ্রাহক তালিকা (লোকাল)":"Customer records (local)"}</h3>
       <form className="grid grid-cols-1 sm:grid-cols-4 gap-3" onSubmit={e=>{e.preventDefault(); if(!custName.trim()||!custPhone.trim()) return; onSaveCustomer({name:custName.trim(), phone:custPhone.trim(), address:custAddr.trim()||undefined}); setCustName(""); setCustPhone(""); setCustAddr("");}}>
         <input value={custName} onChange={e=>setCustName(e.target.value)} placeholder={bn?"নাম *":"Name *"} className="px-3 py-2 text-sm border border-slate-200 rounded-lg" />
@@ -186,7 +231,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
       <p className="text-[11px] text-slate-500">{bn?"নোট: অনলাইন কাস্টমার অ্যাকাউন্ট/পেমেন্ট গেটওয়ে/বাহ্যিক সিঙ্ক এই লোকাল আর্কিটেকচারে নেই।":"Note: no online customer accounts, payment gateway, or external sync in this local architecture."}</p>
     </section>}
 
-    {tab==="orders" && <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+    {tab==="orders" && <section className="apple-surface rounded-2xl overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3"><div><h3 className="text-base font-semibold text-slate-900">{bn?"অর্ডার (লোকাল)":"Orders (local)"}</h3><p className="text-xs text-slate-500">{bn?"POS কার্ট থেকে অর্ডার সংরক্ষণ করুন; স্ট্যাটাস ট্র্যাক করুন।":"Save orders from POS cart; track status."}</p></div>
         <select value={orderChannel} onChange={e=>setOrderChannel(e.target.value as "In-Store"|"Online")} className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"><option value="In-Store">In-Store</option><option value="Online">Online</option></select>
       </div>
@@ -196,7 +241,7 @@ export function SalesView({ currency, inventory, customers, sales, orders, onRec
       ))}</tbody></table></div>
     </section>}
 
-    {selectedSale && <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"><div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-xl"><div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between"><div><h3 className="font-semibold text-slate-900">{selectedSale.invoiceNumber}</h3><p className="text-xs text-slate-500">{formatDateTime(selectedSale.createdAt,"en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}</p></div><button type="button" onClick={()=>setSelectedSale(null)} className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4"/></button></div>
+    {selectedSale && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade"><div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl animate-modal-enter"><div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between"><div><h3 className="font-semibold text-slate-900">{selectedSale.invoiceNumber}</h3><p className="text-xs text-slate-500">{formatDateTime(selectedSale.createdAt,"en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}</p></div><button type="button" onClick={()=>setSelectedSale(null)} className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4"/></button></div>
       <div className="p-5 space-y-3 text-sm"><div className="flex justify-between"><span className="text-slate-500">{bn?"গ্রাহক":"Customer"}</span><span className="font-medium">{selectedSale.customerName}</span></div><div className="flex justify-between"><span className="text-slate-500">{bn?"পেমেন্ট":"Payment"}</span><span>{selectedSale.paymentMethod} ({selectedSale.status})</span></div>
       <div className="border border-slate-200 rounded-lg overflow-hidden"><table className="w-full text-xs"><tbody className="divide-y divide-slate-100">{selectedSale.items.map((l,i)=><tr key={i}><td className="px-3 py-2">{l.sku} {l.garmentName} ({l.size}) x{l.quantity}</td><td className="px-3 py-2 text-right font-mono">{formatCurrency(l.lineTotal,currency)}</td></tr>)}</tbody></table></div>
       <div className="font-mono space-y-1"><div className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(selectedSale.subtotal,currency)}</span></div><div className="flex justify-between"><span>Discount</span><span>-{formatCurrency(selectedSale.discountAmount,currency)}</span></div><div className="flex justify-between font-semibold text-base"><span>Total</span><span>{formatCurrency(selectedSale.total,currency)}</span></div></div>

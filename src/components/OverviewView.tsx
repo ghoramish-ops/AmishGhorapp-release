@@ -1,4 +1,4 @@
-import { ArrowRight, PackagePlus, ShoppingBag } from "lucide-react";
+import { ArrowRight, ArrowUpRight, PackagePlus, ShoppingBag } from "lucide-react";
 import { AppView, GarmentCategory, GarmentItem, ShopState } from "../types";
 import { HERO_BANNER_IMAGE } from "../data/seed";
 import { translateCategory, useI18n } from "../i18n/translations";
@@ -64,6 +64,19 @@ export function OverviewView({
   const lowStockItems = state.inventory
     .filter((g) => isLowStockGarment(g) || getZeroStockSizes(g).length > 0)
     .sort((a, b) => getGarmentTotalUnits(a) - getGarmentTotalUnits(b));
+
+  const attendancePct =
+    activeEmployees.length > 0
+      ? Math.min(100, Math.round((presentToday / activeEmployees.length) * 100))
+      : 0;
+  const payrollPaidPct =
+    periodPayroll.length > 0
+      ? Math.round((paidCount / periodPayroll.length) * 100)
+      : 0;
+  const healthyCatalogPct =
+    state.inventory.length > 0
+      ? Math.max(0, Math.round(((state.inventory.length - lowStockItems.length) / state.inventory.length) * 100))
+      : 100;
 
   const openPOs = state.purchaseOrders.filter((po) => po.status !== "Received");
   const receivedPOs = state.purchaseOrders.filter((po) => po.status === "Received");
@@ -234,64 +247,100 @@ export function OverviewView({
       </div>
 
       {/* 4-Column Flat KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 apple-surface rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 apple-surface rounded-2xl gap-px bg-slate-200/70 overflow-hidden">
         <button
           type="button"
           onClick={() => onNavigate("employees")}
-          className="text-left p-5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+          className="group relative text-left p-5 bg-white hover:bg-slate-50/90 transition-colors apple-press cursor-pointer flex flex-col justify-between"
         >
-          <div className="text-xs font-medium text-slate-500">{t.overview.kpiActiveStaff}</div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {activeEmployees.length}
-            <span className="text-sm font-normal text-slate-400"> / {state.employees.length}</span>
+          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-[#1E3A5F] transition-colors absolute top-4 right-4" />
+          <div>
+            <div className="text-xs font-medium text-slate-500 pr-5">{t.overview.kpiActiveStaff}</div>
+            <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums tracking-tight">
+              {activeEmployees.length}
+              <span className="text-sm font-normal text-slate-400"> / {state.employees.length}</span>
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
+              {presentToday} {t.overview.kpiPresent} · {halfDayToday} {t.overview.kpiHalfDay} · {leaveToday} {t.overview.kpiAway}
+            </div>
           </div>
-          <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {presentToday} {t.overview.kpiPresent} · {halfDayToday} {t.overview.kpiHalfDay} · {leaveToday} {t.overview.kpiAway}
+          <div className="mt-3.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+              style={{ width: `${attendancePct}%` }}
+            />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate("payroll")}
-          className="text-left p-5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+          className="group relative text-left p-5 bg-white hover:bg-slate-50/90 transition-colors apple-press cursor-pointer flex flex-col justify-between"
         >
-          <div className="text-xs font-medium text-slate-500">
-            {t.overview.kpiPayroll} ({state.currentPeriod})
+          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-[#1E3A5F] transition-colors absolute top-4 right-4" />
+          <div>
+            <div className="text-xs font-medium text-slate-500 pr-5">
+              {t.overview.kpiPayroll} ({state.currentPeriod})
+            </div>
+            <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums tracking-tight">
+              {formatCurrency(totalPayrollNet, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
+              {paidCount} {t.overview.kpiPaid} · {approvedCount} {t.overview.kpiApproved} · {draftCount} {t.overview.kpiDraft}
+            </div>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatCurrency(totalPayrollNet, state.currency)}
-          </div>
-          <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {paidCount} {t.overview.kpiPaid} · {approvedCount} {t.overview.kpiApproved} · {draftCount} {t.overview.kpiDraft}
+          <div className="mt-3.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
+              style={{ width: `${payrollPaidPct}%` }}
+            />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate("inventory")}
-          className="text-left p-5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+          className="group relative text-left p-5 bg-white hover:bg-slate-50/90 transition-colors apple-press cursor-pointer flex flex-col justify-between"
         >
-          <div className="text-xs font-medium text-slate-500">{t.overview.kpiRetailVal}</div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatCurrency(totalRetailValue, state.currency)}
+          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-[#1E3A5F] transition-colors absolute top-4 right-4" />
+          <div>
+            <div className="text-xs font-medium text-slate-500 pr-5">{t.overview.kpiRetailVal}</div>
+            <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums tracking-tight">
+              {formatCurrency(totalRetailValue, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
+              {totalUnits} {t.overview.kpiUnits} · {t.overview.kpiCost} {formatCurrency(totalCostValue, state.currency)}
+            </div>
           </div>
-          <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {totalUnits} {t.overview.kpiUnits} · {t.overview.kpiCost} {formatCurrency(totalCostValue, state.currency)}
+          <div className="mt-3.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.round(marginPct))}%` }}
+            />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate("inventory")}
-          className="text-left p-5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+          className="group relative text-left p-5 bg-white hover:bg-slate-50/90 transition-colors apple-press cursor-pointer flex flex-col justify-between"
         >
-          <div className="text-xs font-medium text-slate-500">{t.overview.kpiAlerts}</div>
-          <div className="mt-1.5 text-2xl font-semibold text-amber-700 font-mono tabular-nums">
-            {lowStockItems.length}
-            <span className="text-sm font-normal text-slate-400"> {t.overview.kpiSkus}</span>
+          <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-amber-700 transition-colors absolute top-4 right-4" />
+          <div>
+            <div className="text-xs font-medium text-slate-500 pr-5">{t.overview.kpiAlerts}</div>
+            <div className={`mt-1.5 text-2xl font-semibold font-mono tabular-nums tracking-tight ${lowStockItems.length > 0 ? "text-amber-700" : "text-slate-900"}`}>
+              {lowStockItems.length}
+              <span className="text-sm font-normal text-slate-400"> {t.overview.kpiSkus}</span>
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
+              {openPOs.length} {t.overview.kpiOpenPOs}
+            </div>
           </div>
-          <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {openPOs.length} {t.overview.kpiOpenPOs}
+          <div className="mt-3.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${lowStockItems.length > 0 ? "bg-amber-500" : "bg-emerald-600"}`}
+              style={{ width: `${healthyCatalogPct}%` }}
+            />
           </div>
         </button>
       </div>
@@ -392,8 +441,8 @@ export function OverviewView({
       {/* Main Two-Column Operational Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Low-Stock & Sold-Out Sizes Table */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <section className="lg:col-span-7 apple-surface rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900">
                 {t.overview.reorderQueueTitle}
@@ -456,7 +505,7 @@ export function OverviewView({
                           <button
                             type="button"
                             onClick={() => onQuickRestock(item)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-lg apple-press transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <PackagePlus className="w-3.5 h-3.5" />
                             {t.overview.restock}
@@ -473,7 +522,7 @@ export function OverviewView({
 
         {/* Right Column: Category Value Breakdown + Top Sales Staff */}
         <div className="lg:col-span-5 space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-5">
+          <section className="apple-surface rounded-2xl p-5">
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
@@ -500,9 +549,9 @@ export function OverviewView({
                         {formatCurrency(cat.retailValue, state.currency)}
                       </span>
                     </div>
-                    <div className="h-2 w-full bg-slate-100 rounded-sm overflow-hidden">
+                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#1E3A5F] rounded-sm transition-all duration-300"
+                        className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
                         style={{ width: `${widthPct}%` }}
                       />
                     </div>
@@ -515,8 +564,8 @@ export function OverviewView({
             </div>
           </section>
 
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <section className="apple-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">{t.overview.topSalesTitle}</h3>
               <button
                 type="button"
@@ -533,7 +582,7 @@ export function OverviewView({
                 topSellers.map((emp) => {
                   const estComm = (emp.monthlySales * emp.commissionRate) / 100;
                   return (
-                    <div key={emp.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div key={emp.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors">
                       <div className="flex items-center gap-3 min-w-0">
                         <AvatarCircle name={emp.name} url={emp.avatarUrl} />
                         <div className="min-w-0">
@@ -562,7 +611,7 @@ export function OverviewView({
 
       {/* Sales trend + best sellers + pending purchases */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
+        <section className="lg:col-span-5 apple-surface rounded-2xl p-5">
           <h3 className="text-base font-semibold text-slate-900">{L("Net sold units trend (last 7 days)", "নেট বিক্রিত ইউনিট প্রবণতা (গত ৭ দিন)")}</h3>
           <p className="text-xs text-slate-500 mt-0.5 mb-4">
             {L("Based on Sale/Return stock movements (netted by day). Units only.", "সেল/রিটার্ন স্টক মুভমেন্টের ভিত্তিতে (দিন অনুযায়ী নেট)। শুধু ইউনিট।")}
@@ -571,8 +620,8 @@ export function OverviewView({
             {trendDays.map((d) => (
               <div key={d.key} className="flex items-center gap-3">
                 <div className="w-16 text-[11px] text-slate-500 font-mono shrink-0">{d.label}</div>
-                <div className="flex-1 h-2 bg-slate-100 rounded-sm overflow-hidden">
-                  <div className="h-full bg-[#1E3A5F] rounded-sm" style={{ width: `${Math.round((d.units / maxTrend) * 100)}%` }} />
+                <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300" style={{ width: `${Math.round((d.units / maxTrend) * 100)}%` }} />
                 </div>
                 <div className="w-10 text-right text-xs font-mono tabular-nums text-slate-700">{d.units}</div>
               </div>
@@ -584,8 +633,8 @@ export function OverviewView({
           </div>
         </section>
 
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200">
+        <section className="lg:col-span-4 apple-surface rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200/80">
             <h3 className="text-base font-semibold text-slate-900">{L("Best-selling items (recorded)", "সেরা বিক্রিত পণ্য (রেকর্ডকৃত)")}</h3>
             <p className="text-xs text-slate-500 mt-0.5">{L("Ranked by net units sold (sales minus returns).", "নেট বিক্রিত ইউনিট (বিক্রি বিয়োগ ফেরত) অনুসারে র‍্যাঙ্কিং।")}</p>
           </div>
@@ -594,7 +643,7 @@ export function OverviewView({
           ) : (
             <div className="divide-y divide-slate-100">
               {bestSellers.map((item, idx) => (
-                <div key={item.sku + idx} className="px-5 py-3 flex items-center justify-between gap-3">
+                <div key={item.sku + idx} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-900 truncate">{item.name}</div>
                     <div className="text-xs text-slate-500 font-mono">{item.sku}</div>
@@ -609,8 +658,8 @@ export function OverviewView({
           )}
         </section>
 
-        <section className="lg:col-span-3 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <section className="lg:col-span-3 apple-surface rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-slate-900">{L("Pending purchases", "অপেক্ষমাণ ক্রয়")}</h3>
               <p className="text-xs text-slate-500 mt-0.5">{L("Open purchase orders.", "খোলা ক্রয় অর্ডার।")}</p>

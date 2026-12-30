@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Check, Download, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, Clock, Download, Pencil, Plus, Search, SlidersHorizontal, Trash2, UserCheck, Users, X } from "lucide-react";
 import {
   AttendanceStatus,
   Department,
@@ -184,36 +184,162 @@ export function EmployeesView({
   return (
     <div className="space-y-5">
       {/* Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{lang === "bn" ? "মোট কর্মচারী" : "Total Employees"}</div>
-          <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums">{summary.total}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {lang === "bn" ? "সক্রিয়" : "Active"}: {summary.active} · {lang === "bn" ? "নিষ্ক্রিয়" : "Inactive"}: {summary.inactive}
+      {(() => {
+        const activeBase = Math.max(1, summary.active || summary.total);
+        const attPct = Math.min(100, Math.round((summary.present / activeBase) * 100));
+        const activePct = summary.total > 0 ? Math.round((summary.active / summary.total) * 100) : 0;
+        const awayCount = summary.absent + summary.leaveToday;
+        const awayPct = summary.total > 0 ? Math.round((awayCount / summary.total) * 100) : 0;
+        const filterPct = summary.total > 0 ? Math.round((filtered.length / summary.total) * 100) : 0;
+        const isFiltered = deptFilter !== "All" || statusFilter !== "All" || search.trim() !== "";
+
+        return (
+          <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200/70">
+            <button
+              type="button"
+              onClick={() => {
+                setDeptFilter("All");
+                setStatusFilter("All");
+                setSearch("");
+                setSubTab("directory");
+              }}
+              className="group text-left bg-white p-4 hover:bg-slate-50/90 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "মোট কর্মচারী" : "Total Employees"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-slate-100 text-[#1E3A5F] group-hover:bg-slate-200/70 transition-colors">
+                  <Users className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                  {summary.total}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
+                  style={{ width: `${activePct}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {lang === "bn" ? "সক্রিয়" : "Active"}: {summary.active} · {lang === "bn" ? "নিষ্ক্রিয়" : "Inactive"}: {summary.inactive}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab("attendance")}
+              className={`group text-left p-4 transition-colors cursor-pointer ${
+                subTab === "attendance"
+                  ? "bg-emerald-50/50 ring-2 ring-inset ring-emerald-500/40"
+                  : "bg-white hover:bg-emerald-50/35"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "আজ উপস্থিত" : "Present Today"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
+                  <UserCheck className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold text-emerald-700 font-mono tabular-nums">
+                  {summary.present}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                  style={{ width: `${attPct}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {attPct}% {lang === "bn" ? "উপস্থিতি" : "coverage"} · {lang === "bn" ? "অর্ধদিবস" : "Half day"}: {summary.halfDay}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab("directory");
+                setStatusFilter((curr) => (curr === "On Leave" ? "All" : "On Leave"));
+              }}
+              className={`group text-left p-4 transition-colors cursor-pointer ${
+                statusFilter === "On Leave"
+                  ? "bg-amber-50/60 ring-2 ring-inset ring-amber-400/60"
+                  : "bg-white hover:bg-amber-50/35"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "আজ অনুপস্থিত/ছুটি" : "Away / On Leave Today"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-amber-50 text-amber-700">
+                  <Clock className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold text-amber-700 font-mono tabular-nums">
+                  {awayCount}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-amber-500 rounded-full transition-all duration-300"
+                  style={{ width: `${awayPct}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {lang === "bn" ? "অনুপস্থিত" : "Absent"}: {summary.absent} · {lang === "bn" ? "ছুটি" : "Leave"}: {summary.leaveToday}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isFiltered) {
+                  setDeptFilter("All");
+                  setStatusFilter("All");
+                  setSearch("");
+                }
+                setSubTab("directory");
+              }}
+              className="group text-left bg-white p-4 hover:bg-slate-50/90 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "ফিল্টার ফলাফল" : "Filtered Results"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold text-[#1E3A5F] font-mono tabular-nums">
+                  {filtered.length}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-slate-500 rounded-full transition-all duration-300"
+                  style={{ width: `${filterPct}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {lang === "bn" ? "স্ট্যাটাস ছুটি" : "On leave status"}: {summary.onLeave}
+              </div>
+            </button>
           </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{lang === "bn" ? "আজ উপস্থিত" : "Present Today"}</div>
-          <div className="mt-1 text-lg font-semibold text-emerald-700 tabular-nums">{summary.present}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {lang === "bn" ? "অর্ধদিবস" : "Half day"}: {summary.halfDay}
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{lang === "bn" ? "আজ অনুপস্থিত/ছুটি" : "Away / On Leave Today"}</div>
-          <div className="mt-1 text-lg font-semibold text-amber-700 tabular-nums">{summary.absent + summary.leaveToday}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {lang === "bn" ? "অনুপস্থিত" : "Absent"}: {summary.absent} · {lang === "bn" ? "ছুটি" : "Leave"}: {summary.leaveToday}
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">{lang === "bn" ? "ফিল্টার ফলাফল" : "Filtered Results"}</div>
-          <div className="mt-1 text-lg font-semibold text-[#1E3A5F] tabular-nums">{filtered.length}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {lang === "bn" ? "স্ট্যাটাস ছুটি" : "On leave status"}: {summary.onLeave}
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -322,7 +448,7 @@ export function EmployeesView({
       </div>
 
       {/* Main Content Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="apple-surface rounded-2xl overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-12 text-center">
             <p className="text-sm text-slate-600">{t.employees.emptyText}</p>
@@ -568,8 +694,8 @@ export function EmployeesView({
 
       {/* Safe Delete Confirmation Modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 animate-modal-enter">
             <h3 className="text-base font-semibold text-slate-900">
               {t.employees.confirmDeleteTitle}
             </h3>
@@ -664,8 +790,8 @@ function EmployeeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">
             {initial ? t.employees.modalEditTitle : t.employees.modalAddTitle}

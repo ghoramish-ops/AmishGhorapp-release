@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Download, Pencil, Plus, Receipt, Search, Trash2, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Download, Pencil, Plus, Receipt, Search, Trash2, Wallet, X } from "lucide-react";
 import { ExpenseCategory, ExpenseRecord, PaymentMethod } from "../types";
 import { exportToCsv, formatCurrency } from "../utils/storage";
 import { useI18n } from "../i18n/translations";
@@ -171,41 +171,104 @@ export function ExpensesView({
   return (
     <div className="space-y-6">
       {/* Page KPI Dashboard */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 apple-surface rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-slate-100 overflow-hidden">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "মোট রেকর্ডকৃত খরচ" : "Total Recorded Expenses"}
+      {(() => {
+        const monthlySharePct =
+          totalAmount > 0 ? Math.min(100, Math.round((monthlyTotal / totalAmount) * 100)) : 0;
+        const cashSharePct =
+          totalAmount > 0 ? Math.min(100, Math.round((cashExpenses / totalAmount) * 100)) : 0;
+
+        return (
+          <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-1 sm:grid-cols-3 gap-px bg-slate-200/70">
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter("All");
+                setMethodFilter("All");
+                setSearchQuery("");
+              }}
+              className="group text-left bg-white p-5 hover:bg-slate-50/90 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "মোট রেকর্ডকৃত খরচ" : "Total Recorded Expenses"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-slate-100 text-[#1E3A5F]">
+                  <Receipt className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+                  {formatCurrency(totalAmount, currency)}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                {expenses.length} {bn ? "টি ভাউচার এন্ট্রি" : "voucher entries"}
+                {(categoryFilter !== "All" || methodFilter !== "All" || searchQuery) &&
+                  (bn ? " · ফিল্টার রিসেট করুন" : " · click to reset filters")}
+              </div>
+            </button>
+
+            <div className="bg-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "চলতি মাসের খরচ" : "This Month Outflow"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-rose-50 text-rose-700">
+                  <CalendarDays className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 text-2xl font-semibold text-rose-700 font-mono tabular-nums">
+                {formatCurrency(monthlyTotal, currency)}
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 rounded-full transition-all duration-300"
+                  style={{ width: `${monthlySharePct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                {monthlySharePct}% {bn ? "মোট ব্যয়ের অংশ" : "of recorded total"}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMethodFilter((curr) => (curr === "Cash" ? "All" : "Cash"))}
+              className={`group text-left p-5 transition-colors cursor-pointer ${
+                methodFilter === "Cash"
+                  ? "bg-amber-50/55 ring-2 ring-inset ring-amber-400/60"
+                  : "bg-white hover:bg-slate-50/90"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {bn ? "নগদ ক্যাশ খরচ" : "Petty Cash Outflow"}
+                </span>
+                <span className="p-1.5 rounded-lg bg-amber-50 text-amber-700">
+                  <Wallet className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+                  {formatCurrency(cashExpenses, currency)}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-amber-500 rounded-full transition-all duration-300"
+                  style={{ width: `${cashSharePct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                {cashSharePct}% {bn ? "নগদ পেমেন্ট" : "cash share"}
+                {methodFilter === "Cash" ? (bn ? " · ফিল্টার চালু" : " · filtered") : ""}
+              </div>
+            </button>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatCurrency(totalAmount, currency)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {expenses.length} {bn ? "টি ভাউচার এন্ট্রি" : "voucher entries"}
-          </div>
-        </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "চলতি মাসের খরচ" : "This Month Outflow"}
-          </div>
-          <div className="mt-1.5 text-2xl font-semibold text-rose-700 font-mono tabular-nums">
-            {formatCurrency(monthlyTotal, currency)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {bn ? "সকল ক্যাটাগরি মিলিয়ে" : "Across all overhead categories"}
-          </div>
-        </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500">
-            {bn ? "নগদ ক্যাশ খরচ" : "Petty Cash Outflow"}
-          </div>
-          <div className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatCurrency(cashExpenses, currency)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {bn ? "বাকি ব্যাংক / মোবাইল ব্যাংকিং" : "Remainder via Bank & MFS"}
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Header + Top Categories Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -294,11 +357,19 @@ export function ExpensesView({
               {bn ? "কোনো খরচের তথ্য নেই।" : "No expense breakdown recorded yet."}
             </p>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {categoryTotals.map(([cat, val]) => {
                 const pct = Math.round((val / maxCatVal) * 100);
+                const active = categoryFilter === cat;
                 return (
-                  <div key={cat}>
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter((curr) => (curr === cat ? "All" : cat))}
+                    className={`w-full text-left p-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      active ? "bg-slate-100 ring-1 ring-[#1E3A5F]/25" : "hover:bg-slate-50"
+                    }`}
+                  >
                     <div className="flex items-baseline justify-between text-xs mb-1">
                       <span className="font-medium text-slate-800">{translateCat(cat)}</span>
                       <span className="font-mono tabular-nums text-slate-700">
@@ -311,7 +382,7 @@ export function ExpensesView({
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

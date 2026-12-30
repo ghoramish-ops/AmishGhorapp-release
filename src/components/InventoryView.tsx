@@ -1,14 +1,20 @@
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  ArrowUpRight,
+  Boxes,
   Check,
   Download,
+  Layers,
   Minus,
+  PackageCheck,
   Pencil,
   Plus,
   Search,
   Tag,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { BarcodeTagModal } from "./BarcodeTagModal";
@@ -333,33 +339,170 @@ export function InventoryView({
       {/* Catalog Sub-Tab */}
       {subTab === "catalog" && (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">SKU variants</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{inventoryStats.totalSkus}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Colour/size variants tracked separately</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Units on hand</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{inventoryStats.totalUnits}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Across all size matrices</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Cost valuation</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(inventoryStats.costValue, currency)}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Units × cost (recorded)</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Retail valuation</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(inventoryStats.retailValue, currency)}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Units × selling price</div>
-            </div>
-            <div className={`bg-white border rounded-xl p-4 ${inventoryStats.lowStockCount > 0 ? "border-amber-200" : "border-slate-200"}`}>
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Low / out-of-size</div>
-              <div className={`mt-1 text-lg font-semibold font-mono tabular-nums ${inventoryStats.lowStockCount > 0 ? "text-amber-700" : "text-slate-900"}`}>{inventoryStats.lowStockCount}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{inventoryStats.outOfSizeCount} SKU(s) have zero-size rows</div>
-            </div>
-          </div>
+          {(() => {
+            const healthyPct =
+              inventoryStats.totalSkus > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        ((inventoryStats.totalSkus - inventoryStats.lowStockCount) /
+                          inventoryStats.totalSkus) *
+                          100
+                      )
+                    )
+                  )
+                : 100;
+            const grossMarginPct =
+              inventoryStats.retailValue > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        ((inventoryStats.retailValue - inventoryStats.costValue) /
+                          inventoryStats.retailValue) *
+                          100
+                      )
+                    )
+                  )
+                : 0;
+
+            return (
+              <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-5 gap-px bg-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter("All");
+                    setLowStockOnly(false);
+                    setSearch("");
+                  }}
+                  className="group text-left bg-white p-4 hover:bg-slate-50/90 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-500">
+                      {lang === "bn" ? "SKU ভ্যারিয়েন্ট" : "SKU variants"}
+                    </span>
+                    <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600 group-hover:bg-slate-200/70 transition-colors">
+                      <Layers className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                    {inventoryStats.totalSkus}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    {lang === "bn"
+                      ? "রঙ ও ক্যাটাগরি ভ্যারিয়েন্ট"
+                      : "Colour/size variants tracked separately"}
+                  </div>
+                </button>
+
+                <div className="bg-white p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-500">
+                      {lang === "bn" ? "মোট মজুদ" : "Units on hand"}
+                    </span>
+                    <span className="p-1.5 rounded-lg bg-slate-100 text-[#1E3A5F]">
+                      <Boxes className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                    {inventoryStats.totalUnits}
+                  </div>
+                  <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
+                      style={{ width: `${healthyPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                    {lang === "bn" ? `স্বাভাবিক স্টক ${healthyPct}%` : `${healthyPct}% SKUs healthy`}
+                  </div>
+                </div>
+
+                <div className="bg-white p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-500">
+                      {lang === "bn" ? "ক্রয়মূল্য স্টক" : "Cost valuation"}
+                    </span>
+                    <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+                      <PackageCheck className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                    {formatCurrency(inventoryStats.costValue, currency)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    {lang === "bn" ? "মজুদ × ক্রয়মূল্য" : "Units × cost (recorded)"}
+                  </div>
+                </div>
+
+                <div className="bg-white p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-500">
+                      {lang === "bn" ? "বিক্রয়মূল্য স্টক" : "Retail valuation"}
+                    </span>
+                    <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
+                      <TrendingUp className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                    {formatCurrency(inventoryStats.retailValue, currency)}
+                  </div>
+                  <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                      style={{ width: `${grossMarginPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-emerald-700 mt-1 font-mono tabular-nums">
+                    {grossMarginPct}% {lang === "bn" ? "গ্রস মার্জিন" : "gross retail margin"}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setLowStockOnly((v) => !v)}
+                  className={`group col-span-2 lg:col-span-1 text-left p-4 transition-colors cursor-pointer ${
+                    lowStockOnly
+                      ? "bg-amber-50/75 ring-2 ring-inset ring-amber-400/70"
+                      : "bg-white hover:bg-amber-50/35"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600">
+                      {lang === "bn" ? "কম স্টক সতর্কতা" : "Low / out-of-size"}
+                    </span>
+                    <span
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        inventoryStats.lowStockCount > 0
+                          ? "bg-amber-100 text-amber-700"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                    <span
+                      className={`text-xl font-semibold font-mono tabular-nums ${
+                        inventoryStats.lowStockCount > 0 ? "text-amber-700" : "text-slate-900"
+                      }`}
+                    >
+                      {inventoryStats.lowStockCount}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    {lang === "bn"
+                      ? `${inventoryStats.outOfSizeCount}টি SKU-তে খালি সাইজ${lowStockOnly ? " · ফিল্টার চালু" : ""}`
+                      : `${inventoryStats.outOfSizeCount} SKU(s) have zero-size rows${lowStockOnly ? " · filtered" : ""}`}
+                  </div>
+                </button>
+              </div>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3">
             {CATEGORIES.map((cat) => (
@@ -367,9 +510,9 @@ export function InventoryView({
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   categoryFilter === cat
-                    ? "bg-[#1E3A5F] text-white"
+                    ? "bg-[#1E3A5F] text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
                 }`}
               >
@@ -378,7 +521,7 @@ export function InventoryView({
             ))}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="apple-surface rounded-2xl overflow-hidden">
             {filtered.length === 0 ? (
               <div className="p-12 text-center">
                 <p className="text-sm text-slate-600">{t.inventory.emptyGarments}</p>
@@ -547,7 +690,7 @@ export function InventoryView({
 
       {/* Stock Movements Sub-Tab */}
       {subTab === "movements" && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="apple-surface rounded-2xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-end justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900">{t.inventory.tabMovements}</h3>
@@ -634,25 +777,81 @@ export function InventoryView({
       {/* Suppliers & POs Sub-Tab */}
       {subTab === "orders" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Ordered (recorded)</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(poSummary.orderedValue, currency)}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.orderedCount} PO(s) awaiting receipt</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Received (recorded)</div>
-              <div className="mt-1 text-lg font-semibold text-emerald-700 font-mono tabular-nums">{formatCurrency(poSummary.receivedValue, currency)}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.receivedCount} PO(s) received into stock</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Draft PO value</div>
-              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(poSummary.draftValue, currency)}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.draftCount} draft PO(s) (no stock impact)</div>
-            </div>
+          <div className="apple-surface rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 gap-px bg-slate-200/70">
+            <button
+              type="button"
+              onClick={() => setPoStatusFilter((curr) => (curr === "Ordered" ? "All" : "Ordered"))}
+              className={`group text-left p-5 transition-colors cursor-pointer ${
+                poStatusFilter === "Ordered"
+                  ? "bg-slate-50 ring-2 ring-inset ring-[#1E3A5F]/40"
+                  : "bg-white hover:bg-slate-50/90"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "অর্ডারকৃত (অপেক্ষমাণ)" : "Ordered (recorded)"}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                {formatCurrency(poSummary.orderedValue, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {poSummary.orderedCount}{" "}
+                {lang === "bn" ? "টি PO গ্রহণের অপেক্ষায়" : "PO(s) awaiting receipt"}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPoStatusFilter((curr) => (curr === "Received" ? "All" : "Received"))}
+              className={`group text-left p-5 transition-colors cursor-pointer ${
+                poStatusFilter === "Received"
+                  ? "bg-emerald-50/50 ring-2 ring-inset ring-emerald-500/40"
+                  : "bg-white hover:bg-emerald-50/30"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "গৃহীত স্টক মূল্য" : "Received (recorded)"}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-1.5 text-xl font-semibold text-emerald-700 font-mono tabular-nums">
+                {formatCurrency(poSummary.receivedValue, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {poSummary.receivedCount}{" "}
+                {lang === "bn" ? "টি PO স্টকে যুক্ত হয়েছে" : "PO(s) received into stock"}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPoStatusFilter((curr) => (curr === "Draft" ? "All" : "Draft"))}
+              className={`group text-left p-5 transition-colors cursor-pointer ${
+                poStatusFilter === "Draft"
+                  ? "bg-amber-50/50 ring-2 ring-inset ring-amber-400/50"
+                  : "bg-white hover:bg-slate-50/90"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">
+                  {lang === "bn" ? "খসড়া PO মূল্য" : "Draft PO value"}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+                {formatCurrency(poSummary.draftValue, currency)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {poSummary.draftCount}{" "}
+                {lang === "bn" ? "টি খসড়া PO (স্টক প্রভাব নেই)" : "draft PO(s) (no stock impact)"}
+              </div>
+            </button>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="apple-surface rounded-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-end justify-between gap-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">{t.inventory.poTitle}</h3>
@@ -805,32 +1004,49 @@ export function InventoryView({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {suppliers.map((sup) => {
                 const totals = supplierTotals.get(sup.id) || { ordered: 0, received: 0, draft: 0, count: 0 };
+                const totalSupplierVal = totals.ordered + totals.received;
+                const receivedShare = totalSupplierVal > 0 ? Math.round((totals.received / totalSupplierVal) * 100) : 0;
                 return (
-                  <div key={sup.id} className="bg-white border border-slate-200 rounded-xl p-5">
-                    <div className="text-base font-semibold text-slate-900">{sup.name}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      {sup.city} · {t.inventory.leadTime} {sup.leadTimeDays} {t.inventory.days}
+                  <div key={sup.id} className="apple-surface apple-surface-interactive rounded-2xl p-5 flex flex-col justify-between">
+                    <div>
+                      <div className="text-base font-semibold text-slate-900">{sup.name}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {sup.city} · {t.inventory.leadTime} {sup.leadTimeDays} {t.inventory.days}
+                      </div>
+                      <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                        <div>
+                          {t.inventory.contact}: {sup.contact}
+                        </div>
+                        <div>{sup.email}</div>
+                        <div>{sup.phone}</div>
+                        <div className="pt-1 text-slate-500">
+                          {sup.categories.map((c) => translateCategory(c, lang)).join(" · ")}
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-                      <div>
-                        {t.inventory.contact}: {sup.contact}
+                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+                      {totalSupplierVal > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                            <span>{lang === "bn" ? "ডেলিভারি সম্পন্ন" : "Fulfillment"}</span>
+                            <span className="font-mono tabular-nums text-emerald-700 font-medium">{receivedShare}%</span>
+                          </div>
+                          <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-500 rounded-full transition-all duration-300" style={{ width: `${receivedShare}%` }} />
+                          </div>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="bg-slate-50 rounded-xl px-2.5 py-2">
+                          <div className="text-slate-500">Ordered (POs)</div>
+                          <div className="font-mono tabular-nums text-slate-900 mt-0.5">{formatCurrency(totals.ordered, currency)}</div>
+                        </div>
+                        <div className="bg-emerald-50 rounded-xl px-2.5 py-2">
+                          <div className="text-emerald-700">Received (POs)</div>
+                          <div className="font-mono tabular-nums text-emerald-800 mt-0.5">{formatCurrency(totals.received, currency)}</div>
+                        </div>
+                        <div className="col-span-2 text-slate-500">Recorded POs: <span className="font-mono text-slate-700">{totals.count}</span> · Draft: <span className="font-mono text-slate-700">{formatCurrency(totals.draft, currency)}</span></div>
                       </div>
-                      <div>{sup.email}</div>
-                      <div>{sup.phone}</div>
-                      <div className="pt-1 text-slate-500">
-                        {sup.categories.map((c) => translateCategory(c, lang)).join(" · ")}
-                      </div>
-                    </div>
-                    <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="bg-slate-50 rounded-md px-2.5 py-2">
-                        <div className="text-slate-500">Ordered (POs)</div>
-                        <div className="font-mono tabular-nums text-slate-900 mt-0.5">{formatCurrency(totals.ordered, currency)}</div>
-                      </div>
-                      <div className="bg-emerald-50 rounded-md px-2.5 py-2">
-                        <div className="text-emerald-700">Received (POs)</div>
-                        <div className="font-mono tabular-nums text-emerald-800 mt-0.5">{formatCurrency(totals.received, currency)}</div>
-                      </div>
-                      <div className="col-span-2 text-slate-500">Recorded POs: <span className="font-mono text-slate-700">{totals.count}</span> · Draft: <span className="font-mono text-slate-700">{formatCurrency(totals.draft, currency)}</span></div>
                     </div>
                   </div>
                 );
