@@ -850,11 +850,12 @@ export default function App() {
       return (
         <button
           type="button"
+          aria-label={t.header.addEmployee}
           onClick={() => setShowAddEmployee(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
+          className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[44px] sm:max-w-none"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t.header.addEmployee}</span>
+          <span className="hidden sm:inline truncate">{t.header.addEmployee}</span>
         </button>
       );
     }
@@ -862,11 +863,12 @@ export default function App() {
       return (
         <button
           type="button"
+          aria-label={t.header.addGarment}
           onClick={() => setShowAddGarment(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
+          className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[44px] sm:max-w-none"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t.header.addGarment}</span>
+          <span className="hidden sm:inline truncate">{t.header.addGarment}</span>
         </button>
       );
     }
@@ -874,10 +876,11 @@ export default function App() {
       return (
         <button
           type="button"
+          aria-label={t.header.runPayrollSync}
           onClick={() => handleRecalculatePeriod(state.currentPeriod)}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[44px] sm:max-w-none"
         >
-          <span className="truncate">{t.header.runPayrollSync}</span>
+          <span className="hidden sm:inline truncate">{t.header.runPayrollSync}</span>
         </button>
       );
     }
@@ -1006,7 +1009,7 @@ export default function App() {
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
           <header className="no-print sticky top-0 z-20 h-14 lg:h-[76px] bg-white/90 backdrop-blur-xl border-b border-slate-200/80 px-3 sm:px-5 lg:px-9 flex items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex flex-1 items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -1020,7 +1023,7 @@ export default function App() {
                   {state.shopName}
                 </span>
                 <span className="text-slate-300 hidden sm:inline">/</span>
-                <h1 className="font-semibold text-slate-900 truncate">
+                <h1 className="font-semibold text-slate-900 truncate min-w-[4rem]">
                   {currentNavLabel}
                 </h1>
               </div>
