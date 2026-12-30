@@ -24,7 +24,7 @@ npm run build
 npm run test:e2e
 ```
 
-The Playwright suite runs the app against Chromium. If Chromium is not installed locally, run `npx playwright install chromium` first.
+The Playwright suite runs the app against Chromium. If Chromium is not installed locally, run `npx playwright install chromium` first. GitHub Actions runs the same lint, build, and end-to-end checks for pushes to `main`/`update/**` and pull requests targeting `main`.
 
 ## Data and deployment notes
 
