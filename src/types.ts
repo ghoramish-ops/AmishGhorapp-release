@@ -22,7 +22,11 @@ export type GarmentCategory =
 
 export type StockMovementType = "Restock" | "Sale" | "Damaged" | "Return" | "Adjustment";
 
-export type POStatus = "Draft" | "Ordered" | "Received";
+export type POStatus = "Draft" | "Ordered" | "Partially Received" | "Received";
+
+export type PaymentMethod = "Cash" | "bKash" | "Nagad" | "Rocket" | "Bank Transfer" | "Card" | "Other";
+export type SaleStatus = "Completed" | "Returned" | "Cancelled";
+export type OrderStatus = "Pending" | "Processing" | "Ready" | "Delivered" | "Cancelled";
 
 export interface Employee {
   id: string;
@@ -42,6 +46,8 @@ export interface Employee {
   hoursWorkedMonth: number;
   monthlySales: number;
   avatarUrl?: string;
+  leaveBalanceDays?: number;
+  leaveTakenDays?: number;
 }
 
 export interface PayrollRecord {
@@ -120,6 +126,55 @@ export interface PurchaseOrder {
   notes: string;
   createdAt: string;
   receivedAt?: string;
+  receivedQuantity?: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  address?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface SaleLine {
+  garmentId: string;
+  sku: string;
+  garmentName: string;
+  size: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface SaleRecord {
+  id: string;
+  invoiceNumber: string;
+  createdAt: string;
+  customerId?: string;
+  customerName: string;
+  paymentMethod: PaymentMethod;
+  status: SaleStatus;
+  items: SaleLine[];
+  subtotal: number;
+  discountAmount: number;
+  total: number;
+  note?: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderNumber: string;
+  createdAt: string;
+  customerId?: string;
+  customerName: string;
+  channel: "In-Store" | "Online";
+  status: OrderStatus;
+  items: SaleLine[];
+  total: number;
+  note?: string;
 }
 
 export interface AssistantSettings {
@@ -161,6 +216,9 @@ export interface ShopState {
   movements: StockMovement[];
   suppliers: Supplier[];
   purchaseOrders: PurchaseOrder[];
+  customers?: Customer[];
+  sales?: SaleRecord[];
+  orders?: OrderRecord[];
 }
 
-export type AppView = "overview" | "employees" | "payroll" | "inventory" | "agent";
+export type AppView = "overview" | "employees" | "payroll" | "inventory" | "agent" | "sales";

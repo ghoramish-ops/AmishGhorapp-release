@@ -47,6 +47,7 @@ export function OverviewView({
   const paidCount = periodPayroll.filter((p) => p.status === "Paid").length;
   const approvedCount = periodPayroll.filter((p) => p.status === "Approved").length;
   const draftCount = periodPayroll.filter((p) => p.status === "Draft").length;
+  const totalPayrollCommission = periodPayroll.reduce((s, p) => s + (p.commission || 0), 0);
 
   const totalUnits = state.inventory.reduce((sum, g) => sum + getGarmentTotalUnits(g), 0);
   const totalCostValue = state.inventory.reduce(
@@ -57,18 +58,24 @@ export function OverviewView({
     (sum, g) => sum + getGarmentTotalUnits(g) * g.retailPrice,
     0
   );
+  const potentialMargin = totalRetailValue - totalCostValue;
+  const marginPct = totalRetailValue > 0 ? (potentialMargin / totalRetailValue) * 100 : 0;
 
   const lowStockItems = state.inventory
     .filter((g) => isLowStockGarment(g) || getZeroStockSizes(g).length > 0)
     .sort((a, b) => getGarmentTotalUnits(a) - getGarmentTotalUnits(b));
 
   const openPOs = state.purchaseOrders.filter((po) => po.status !== "Received");
+  const receivedPOs = state.purchaseOrders.filter((po) => po.status === "Received");
+  const openPOValue = openPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
+  const receivedPOValue = receivedPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
 
   const categoryStats = CATEGORIES.map((cat) => {
     const items = state.inventory.filter((g) => g.category === cat);
     const units = items.reduce((s, g) => s + getGarmentTotalUnits(g), 0);
     const retailValue = items.reduce((s, g) => s + getGarmentTotalUnits(g) * g.retailPrice, 0);
-    return { category: cat, skus: items.length, units, retailValue };
+    const costValue = items.reduce((s, g) => s + getGarmentTotalUnits(g) * g.costPrice, 0);
+    return { category: cat, skus: items.length, units, retailValue, costValue };
   });
   const maxRetail = Math.max(1, ...categoryStats.map((c) => c.retailValue));
 
@@ -76,6 +83,80 @@ export function OverviewView({
     .filter((e) => e.monthlySales > 0)
     .sort((a, b) => b.monthlySales - a.monthlySales)
     .slice(0, 4);
+  const totalAttributedSales = state.employees.reduce((s, e) => s + (e.monthlySales || 0), 0);
+  const recordedSales = (state.sales || []).filter((s) => s.status === "Completed");
+  const recordedSalesTotal = recordedSales.reduce((s, r) => s + (r.total || 0), 0);
+  const recordedSalesDiscount = recordedSales.reduce((s, r) => s + (r.discountAmount || 0), 0);
+  const recordedOrders = state.orders || [];
+  const pendingOrders = recordedOrders.filter((o) => o.status === "Pending" || o.status === "Processing" || o.status === "Ready");
+
+  // Real sales signals from recorded stock movements (no fabricated prices)
+  const saleMovements = state.movements.filter((m) => m.type === "Sale");
+  const returnMovements = state.movements.filter((m) => m.type === "Return");
+  const grossSoldUnits = saleMovements.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+  const returnedUnits = returnMovements.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+  const soldUnits = Math.max(0, grossSoldUnits - returnedUnits);
+  const soldBySku = new Map<string, { sku: string; name: string; units: number }>();
+  for (const m of saleMovements) {
+    const key = m.garmentId || m.sku;
+    const prev = soldBySku.get(key) || { sku: m.sku, name: m.garmentName, units: 0 };
+    prev.units += Math.abs(m.delta || 0);
+    soldBySku.set(key, prev);
+  }
+  for (const m of returnMovements) {
+    const key = m.garmentId || m.sku;
+    const prev = soldBySku.get(key);
+    if (!prev) continue;
+    prev.units = Math.max(0, prev.units - Math.abs(m.delta || 0));
+    soldBySku.set(key, prev);
+  }
+  const bestSellers = [...soldBySku.values()].filter((x) => x.units > 0).sort((a, b) => b.units - a.units).slice(0, 5);
+
+  // Estimated catalog-value of sold units (labeled as estimate; uses recorded catalog prices only)
+  let estSoldRetail = 0;
+  let estSoldCost = 0;
+  for (const m of saleMovements) {
+    const g = state.inventory.find((x) => x.id === m.garmentId);
+    if (!g) continue;
+    const units = Math.abs(m.delta || 0);
+    estSoldRetail += units * g.retailPrice;
+    estSoldCost += units * g.costPrice;
+  }
+  for (const m of returnMovements) {
+    const g = state.inventory.find((x) => x.id === m.garmentId);
+    if (!g) continue;
+    const units = Math.abs(m.delta || 0);
+    estSoldRetail = Math.max(0, estSoldRetail - units * g.retailPrice);
+    estSoldCost = Math.max(0, estSoldCost - units * g.costPrice);
+  }
+  const estSoldMargin = estSoldRetail - estSoldCost;
+
+  // Last 7 days sold-units trend (from movement timestamps; returns netted on return date)
+  const dayMap = new Map<string, number>();
+  for (const m of saleMovements) {
+    const d = new Date(m.createdAt);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    dayMap.set(key, (dayMap.get(key) || 0) + Math.abs(m.delta || 0));
+  }
+  for (const m of returnMovements) {
+    const d = new Date(m.createdAt);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    dayMap.set(key, (dayMap.get(key) || 0) - Math.abs(m.delta || 0));
+  }
+  const trendDays: { key: string; label: string; units: number }[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const label = d.toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "2-digit", month: "short" });
+    trendDays.push({ key, label, units: Math.max(0, dayMap.get(key) || 0) });
+  }
+  const maxTrend = Math.max(1, ...trendDays.map((d) => d.units));
+
+  const bn = lang === "bn";
+  const L = (en: string, b: string) => (bn ? b : en);
 
   return (
     <div className="space-y-6">
@@ -148,8 +229,7 @@ export function OverviewView({
             <span className="text-sm font-normal text-slate-400"> / {state.employees.length}</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {presentToday} {t.overview.kpiPresent} · {halfDayToday} {t.overview.kpiHalfDay} ·{" "}
-            {leaveToday} {t.overview.kpiAway}
+            {presentToday} {t.overview.kpiPresent} · {halfDayToday} {t.overview.kpiHalfDay} · {leaveToday} {t.overview.kpiAway}
           </div>
         </button>
 
@@ -165,8 +245,7 @@ export function OverviewView({
             {formatCurrency(totalPayrollNet, state.currency)}
           </div>
           <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {paidCount} {t.overview.kpiPaid} · {approvedCount} {t.overview.kpiApproved} ·{" "}
-            {draftCount} {t.overview.kpiDraft}
+            {paidCount} {t.overview.kpiPaid} · {approvedCount} {t.overview.kpiApproved} · {draftCount} {t.overview.kpiDraft}
           </div>
         </button>
 
@@ -180,8 +259,7 @@ export function OverviewView({
             {formatCurrency(totalRetailValue, state.currency)}
           </div>
           <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
-            {totalUnits} {t.overview.kpiUnits} · {t.overview.kpiCost}{" "}
-            {formatCurrency(totalCostValue, state.currency)}
+            {totalUnits} {t.overview.kpiUnits} · {t.overview.kpiCost} {formatCurrency(totalCostValue, state.currency)}
           </div>
         </button>
 
@@ -200,6 +278,94 @@ export function OverviewView({
           </div>
         </button>
       </div>
+
+      {/* Recorded business metrics (real data only) */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200">
+          <h3 className="text-base font-semibold text-slate-900">
+            {L("Business snapshot (recorded data)", "ব্যবসার সারসংক্ষেপ (রেকর্ডকৃত তথ্য)")}
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {L(
+              "Calculated from actual inventory, payroll, movements, and purchase records. No fabricated metrics.",
+              "ইনভেন্টরি, বেতন, মুভমেন্ট ও ক্রয় রেকর্ড থেকে হিসাব করা। কোনো কাল্পনিক তথ্য নেই।"
+            )}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Attributed floor sales (recorded)", "রেকর্ডকৃত ফ্লোর বিক্রয় (আরোপিত)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+              {formatCurrency(totalAttributedSales, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600">
+              {L("Sum of employee monthly sales fields", "কর্মচারীদের মাসিক বিক্রয় ফিল্ডের যোগফল")} · {L("Commission", "কমিশন")} {formatCurrency(totalPayrollCommission, state.currency)}
+            </div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Inventory potential margin (catalog)", "ইনভেন্টরি সম্ভাব্য মার্জিন (ক্যাটালগ)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-emerald-700 font-mono tabular-nums">
+              {formatCurrency(potentialMargin, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600">
+              {L("Retail", "বিক্রয়")} {formatCurrency(totalRetailValue, state.currency)} − {L("Cost", "ক্রয়")} {formatCurrency(totalCostValue, state.currency)} ({marginPct.toFixed(1)}%)
+            </div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Purchase orders (recorded)", "ক্রয় অর্ডার (রেকর্ডকৃত)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+              {formatCurrency(openPOValue + receivedPOValue, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600 tabular-nums">
+              {L("Open", "খোলা")} {openPOs.length} ({formatCurrency(openPOValue, state.currency)}) · {L("Received", "গৃহীত")} {receivedPOs.length} ({formatCurrency(receivedPOValue, state.currency)})
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-t border-slate-200">
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Net sold units (movements)", "নেট বিক্রিত ইউনিট (মুভমেন্ট)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">{soldUnits}</div>
+            <div className="mt-1.5 text-xs text-slate-600">
+              {L("Gross sales", "মোট বিক্রি")} {grossSoldUnits} − {L("Returns", "ফেরত")} {returnedUnits} ({saleMovements.length}/{returnMovements.length} {L("records", "রেকর্ড")})
+            </div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Est. net sold value (catalog prices)", "আনুমানিক নেট বিক্রয় মূল্য (ক্যাটালগ)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+              {formatCurrency(estSoldRetail, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600">
+              {L("Est. gross margin", "আনুমানিক গ্রস মার্জিন")} {formatCurrency(estSoldMargin, state.currency)} • {L("catalog prices only; returns netted; discounts not recorded", "শুধু ক্যাটালগ মূল্য; ফেরত নেট; ডিসকাউন্ট রেকর্ড নয়")}
+            </div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Payroll obligation (period)", "বেতন দায় (পিরিয়ড)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+              {formatCurrency(totalPayrollNet, state.currency)}
+            </div>
+            <div className="mt-1.5 text-xs text-slate-600">
+              {L("No other expense records in system", "সিস্টেমে অন্য কোনো খরচের রেকর্ড নেই")} · {state.currentPeriod}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-t border-slate-200">
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Recorded sales invoices", "রেকর্ডকৃত বিক্রয় ইনভয়েস")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(recordedSalesTotal, state.currency)}</div>
+            <div className="mt-1.5 text-xs text-slate-600">{recordedSales.length} completed · {L("Discount", "ডিসকাউন্ট")} {formatCurrency(recordedSalesDiscount, state.currency)}</div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Orders (local records)", "অর্ডার (লোকাল রেকর্ড)")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">{recordedOrders.length}</div>
+            <div className="mt-1.5 text-xs text-slate-600">{L("Pending/active", "অপেক্ষমান/সক্রিয়")} {pendingOrders.length} · {L("Delivered/closed tracked by status", "স্ট্যাটাস দ্বারা ট্র্যাক করা")}</div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">{L("Recorded customers", "রেকর্ডকৃত গ্রাহক")}</div>
+            <div className="mt-1.5 text-xl font-semibold text-slate-900 font-mono tabular-nums">{(state.customers || []).length}</div>
+            <div className="mt-1.5 text-xs text-slate-600">{L("Local records only (no online accounts)", "শুধু লোকাল রেকর্ড (অনলাইন অ্যাকাউন্ট নেই)")}</div>
+          </div>
+        </div>
+      </section>
 
       {/* Main Two-Column Operational Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -246,8 +412,7 @@ export function OverviewView({
                         <td className="px-5 py-3.5">
                           <div className="font-medium text-slate-900">{item.name}</div>
                           <div className="text-xs text-slate-500 font-mono">
-                            {item.sku} · {translateCategory(item.category, lang)} · {t.overview.rack}{" "}
-                            {item.rackLocation}
+                            {item.sku} · {translateCategory(item.category, lang)} · {t.overview.rack} {item.rackLocation}
                           </div>
                         </td>
                         <td className="px-3 py-3.5 text-xs">
@@ -307,10 +472,7 @@ export function OverviewView({
                     <div className="flex items-baseline justify-between text-xs mb-1">
                       <span className="font-medium text-slate-800">
                         {translateCategory(cat.category, lang)}
-                        <span className="text-slate-400 font-normal">
-                          {" "}
-                          · {cat.units} {t.overview.kpiUnits}
-                        </span>
+                        <span className="text-slate-400 font-normal"> · {cat.units} {t.overview.kpiUnits}</span>
                       </span>
                       <span className="font-mono tabular-nums text-slate-700">
                         {formatCurrency(cat.retailValue, state.currency)}
@@ -321,6 +483,9 @@ export function OverviewView({
                         className="h-full bg-[#1E3A5F] rounded-sm transition-all duration-300"
                         style={{ width: `${widthPct}%` }}
                       />
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
+                      {L("Cost", "ক্রয়")} {formatCurrency(cat.costValue, state.currency)} · {L("Margin", "মার্জিন")} {formatCurrency(cat.retailValue - cat.costValue, state.currency)}
                     </div>
                   </div>
                 );
@@ -340,38 +505,117 @@ export function OverviewView({
               </button>
             </div>
             <div className="divide-y divide-slate-100">
-              {topSellers.map((emp) => {
-                const estComm = (emp.monthlySales * emp.commissionRate) / 100;
-                return (
-                  <div
-                    key={emp.id}
-                    className="px-5 py-3 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <AvatarCircle name={emp.name} url={emp.avatarUrl} />
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-900 truncate">
-                          {emp.name}
+              {topSellers.length === 0 ? (
+                <div className="px-5 py-6 text-sm text-slate-500">{L("No sales attributed to staff yet.", "এখনো কর্মচারীদের কোনো বিক্রয় আরোপিত হয়নি।")}</div>
+              ) : (
+                topSellers.map((emp) => {
+                  const estComm = (emp.monthlySales * emp.commissionRate) / 100;
+                  return (
+                    <div key={emp.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AvatarCircle name={emp.name} url={emp.avatarUrl} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-900 truncate">{emp.name}</div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {emp.role} · {emp.commissionRate}% {t.overview.commShort}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-500 truncate">
-                          {emp.role} · {emp.commissionRate}% {t.overview.commShort}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-mono tabular-nums font-medium text-slate-900">
+                          {formatCurrency(emp.monthlySales, state.currency)}
+                        </div>
+                        <div className="text-xs font-mono tabular-nums text-emerald-700">
+                          +{formatCurrency(estComm, state.currency)}
                         </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-mono tabular-nums font-medium text-slate-900">
-                        {formatCurrency(emp.monthlySales, state.currency)}
-                      </div>
-                      <div className="text-xs font-mono tabular-nums text-emerald-700">
-                        +{formatCurrency(estComm, state.currency)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </section>
         </div>
+      </div>
+
+      {/* Sales trend + best sellers + pending purchases */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
+          <h3 className="text-base font-semibold text-slate-900">{L("Net sold units trend (last 7 days)", "নেট বিক্রিত ইউনিট প্রবণতা (গত ৭ দিন)")}</h3>
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
+            {L("Based on Sale/Return stock movements (netted by day). Units only.", "সেল/রিটার্ন স্টক মুভমেন্টের ভিত্তিতে (দিন অনুযায়ী নেট)। শুধু ইউনিট।")}
+          </p>
+          <div className="space-y-2.5">
+            {trendDays.map((d) => (
+              <div key={d.key} className="flex items-center gap-3">
+                <div className="w-16 text-[11px] text-slate-500 font-mono shrink-0">{d.label}</div>
+                <div className="flex-1 h-2 bg-slate-100 rounded-sm overflow-hidden">
+                  <div className="h-full bg-[#1E3A5F] rounded-sm" style={{ width: `${Math.round((d.units / maxTrend) * 100)}%` }} />
+                </div>
+                <div className="w-10 text-right text-xs font-mono tabular-nums text-slate-700">{d.units}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600 flex items-center justify-between">
+            <span>{L("Total net sold units (all recorded)", "মোট নেট বিক্রিত ইউনিট (সব রেকর্ড)")}</span>
+            <span className="font-mono font-medium text-slate-900">{soldUnits}</span>
+          </div>
+        </section>
+
+        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200">
+            <h3 className="text-base font-semibold text-slate-900">{L("Best-selling items (recorded)", "সেরা বিক্রিত পণ্য (রেকর্ডকৃত)")}</h3>
+            <p className="text-xs text-slate-500 mt-0.5">{L("Ranked by net units sold (sales minus returns).", "নেট বিক্রিত ইউনিট (বিক্রি বিয়োগ ফেরত) অনুসারে র‍্যাঙ্কিং।")}</p>
+          </div>
+          {bestSellers.length === 0 ? (
+            <div className="p-6 text-sm text-slate-500">{L("No net sale movements recorded yet.", "এখনো কোনো নেট সেল মুভমেন্ট রেকর্ডকৃত হয়নি।")}</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {bestSellers.map((item, idx) => (
+                <div key={item.sku + idx} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-900 truncate">{item.name}</div>
+                    <div className="text-xs text-slate-500 font-mono">{item.sku}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-mono font-semibold text-slate-900 tabular-nums">{item.units}</div>
+                    <div className="text-[11px] text-slate-500">{L("units sold", "ইউনিট বিক্রি")}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="lg:col-span-3 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">{L("Pending purchases", "অপেক্ষমাণ ক্রয়")}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">{L("Open purchase orders.", "খোলা ক্রয় অর্ডার।")}</p>
+            </div>
+            <span className="text-xs font-mono text-slate-500">{openPOs.length}</span>
+          </div>
+          {openPOs.length === 0 ? (
+            <div className="p-6 text-sm text-slate-500">{L("No open purchase orders.", "কোনো খোলা ক্রয় অর্ডার নেই।")}</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {openPOs.slice(0, 5).map((po) => (
+                <div key={po.id} className="px-5 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-medium text-slate-900 font-mono">{po.poNumber}</div>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">{po.status}</span>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5 truncate">{po.supplierName} · {po.sku} ×{po.quantity}</div>
+                  <div className="text-xs font-mono text-slate-700 mt-1">{formatCurrency(po.totalCost, state.currency)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 text-xs text-slate-600 flex items-center justify-between">
+            <span>{L("Open PO value", "খোলা PO মূল্য")}</span>
+            <span className="font-mono font-medium text-slate-900">{formatCurrency(openPOValue, state.currency)}</span>
+          </div>
+        </section>
       </div>
     </div>
   );

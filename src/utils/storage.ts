@@ -89,30 +89,50 @@ export function saveLanguage(lang: "en" | "bn"): void {
   }
 }
 
-export function loadShopState(): ShopState {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseShopStateBackup(raw: string): ShopState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!raw) return SEED_SHOP_STATE;
-    const parsed = JSON.parse(raw) as Partial<ShopState>;
-    if (!parsed || !Array.isArray(parsed.employees) || !Array.isArray(parsed.inventory)) {
-      return SEED_SHOP_STATE;
-    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return null;
+    if (!Array.isArray(parsed.employees) || !Array.isArray(parsed.inventory)) return null;
+    if (!Array.isArray(parsed.payroll) || !Array.isArray(parsed.movements)) return null;
+    if (!Array.isArray(parsed.suppliers) || !Array.isArray(parsed.purchaseOrders)) return null;
+    if (typeof parsed.shopName !== "string" || typeof parsed.currency !== "string") return null;
+    if (typeof parsed.location !== "string" || typeof parsed.currentPeriod !== "string") return null;
+
     const shopName =
       parsed.shopName === "LoomLedger Atelier" || !parsed.shopName
         ? "AmishGhor IT"
         : parsed.shopName;
+
     return {
       shopName,
       location: parsed.location || SEED_SHOP_STATE.location,
       currency: parsed.currency || SEED_SHOP_STATE.currency,
       currentPeriod: parsed.currentPeriod || SEED_SHOP_STATE.currentPeriod,
-      employees: parsed.employees,
-      payroll: Array.isArray(parsed.payroll) ? parsed.payroll : [],
-      inventory: parsed.inventory,
-      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
-      suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : SEED_SHOP_STATE.suppliers,
-      purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
+      employees: parsed.employees as ShopState["employees"],
+      payroll: parsed.payroll as ShopState["payroll"],
+      inventory: parsed.inventory as ShopState["inventory"],
+      movements: parsed.movements as ShopState["movements"],
+      suppliers: parsed.suppliers as ShopState["suppliers"],
+      purchaseOrders: parsed.purchaseOrders as ShopState["purchaseOrders"],
+      customers: Array.isArray(parsed.customers) ? (parsed.customers as ShopState["customers"]) : [],
+      sales: Array.isArray(parsed.sales) ? (parsed.sales as ShopState["sales"]) : [],
+      orders: Array.isArray(parsed.orders) ? (parsed.orders as ShopState["orders"]) : [],
     };
+  } catch {
+    return null;
+  }
+}
+
+export function loadShopState(): ShopState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return SEED_SHOP_STATE;
+    return parseShopStateBackup(raw) ?? SEED_SHOP_STATE;
   } catch {
     return SEED_SHOP_STATE;
   }
@@ -131,9 +151,9 @@ export function resetShopState(): ShopState {
   return SEED_SHOP_STATE;
 }
 
-export function formatCurrency(amount: number, currency = "USD"): string {
+export function formatCurrency(amount: number, currency = "BDT"): string {
   if (currency === "BDT") {
-    const formatted = new Intl.NumberFormat("en-US", {
+    const formatted = new Intl.NumberFormat("en-BD", {
       minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
       maximumFractionDigits: 2,
     }).format(amount);
@@ -145,6 +165,22 @@ export function formatCurrency(amount: number, currency = "USD"): string {
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);
+}
+
+export function formatDateTime(
+  value: string,
+  locale = "en-GB",
+  options?: Intl.DateTimeFormatOptions
+): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "Asia/Dhaka",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    ...options,
+  }).format(date);
 }
 
 export function getGarmentTotalUnits(item: GarmentItem): number {

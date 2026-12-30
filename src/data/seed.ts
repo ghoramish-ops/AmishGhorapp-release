@@ -5,8 +5,8 @@ export const HERO_BANNER_IMAGE =
 
 export const SEED_SHOP_STATE: ShopState = {
   shopName: "AmishGhor IT",
-  location: "Flagship Store · Unit 14, Market District",
-  currency: "USD",
+  location: "Flagship Store, Unit 14, Market District, Dhaka",
+  currency: "BDT",
   currentPeriod: "December 2026",
   suppliers: [
     {
@@ -674,4 +674,7 @@ export const SEED_SHOP_STATE: ShopState = {
       createdAt: "2026-12-28T17:00:00Z",
     },
   ],
+  customers: [],
+  sales: [],
+  orders: [],
 };

@@ -71,6 +71,14 @@ export function PayrollView({
     );
   }, [allPeriodRecords]);
 
+  const statusCounts = useMemo(() => {
+    return {
+      draft: allPeriodRecords.filter((r) => r.status === "Draft").length,
+      approved: allPeriodRecords.filter((r) => r.status === "Approved").length,
+      paid: allPeriodRecords.filter((r) => r.status === "Paid").length,
+    };
+  }, [allPeriodRecords]);
+
   const handleExport = () => {
     exportToCsv(
       `amishghor-payroll-${currentPeriod.toLowerCase().replace(/\s+/g, "-")}.csv`,
@@ -86,7 +94,8 @@ export function PayrollView({
         "Bonus",
         "Deductions",
         "Net Pay",
-        "Status",
+        "Record Status",
+        "Paid At (record)",
       ],
       allPeriodRecords.map((r) => [
         r.employeeName,
@@ -101,6 +110,7 @@ export function PayrollView({
         r.deductions,
         r.netPay,
         r.status,
+        r.paidAt || "",
       ])
     );
   };
@@ -143,6 +153,9 @@ export function PayrollView({
           <div className="text-xs font-medium text-slate-600">{t.payroll.netDisbursement}</div>
           <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-[#1E3A5F]">
             {formatCurrency(totals.net, currency)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {lang === "bn" ? "গ্রস" : "Gross"}: {formatCurrency(totals.base + totals.overtime + totals.commission + totals.bonus, currency)}
           </div>
         </div>
       </div>
@@ -216,7 +229,30 @@ export function PayrollView({
         </div>
       </div>
 
-      <p className="text-xs text-slate-500">{t.payroll.hintInline}</p>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+        <div className="space-y-1">
+          <p className="text-xs text-slate-500">{t.payroll.hintInline}</p>
+          <p className="text-[11px] text-slate-500">
+            {lang === "bn"
+              ? "নোট: 'Paid' একটি পে-রোল রেকর্ড স্ট্যাটাস; এটি ব্যাংক/পেমেন্ট ট্রানজ্যাকশন যাচাই নয়।"
+              : "Note: “Paid” is a payroll record status, not a verified bank/payment transaction."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+          <span className="px-2 py-1 rounded-md bg-slate-100 border border-slate-200">
+            {lang === "bn" ? "রেকর্ড" : "Records"}: <span className="font-semibold tabular-nums">{allPeriodRecords.length}</span>
+          </span>
+          <span className="px-2 py-1 rounded-md bg-amber-50 border border-amber-100 text-amber-800">
+            {translatePayrollStatus("Draft", lang)}: <span className="font-semibold tabular-nums">{statusCounts.draft}</span>
+          </span>
+          <span className="px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-[#1E3A5F]">
+            {translatePayrollStatus("Approved", lang)}: <span className="font-semibold tabular-nums">{statusCounts.approved}</span>
+          </span>
+          <span className="px-2 py-1 rounded-md bg-emerald-50 border border-emerald-100 text-emerald-800">
+            {translatePayrollStatus("Paid", lang)}: <span className="font-semibold tabular-nums">{statusCounts.paid}</span>
+          </span>
+        </div>
+      </div>
 
       {/* Payroll Ledger Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -246,7 +282,7 @@ export function PayrollView({
                   <th className="text-right px-3 py-3.5">{t.payroll.colBonus}</th>
                   <th className="text-right px-3 py-3.5">{t.payroll.colDeductions}</th>
                   <th className="text-right px-3 py-3.5">{t.payroll.colNetPay}</th>
-                  <th className="text-left px-3 py-3.5">{t.payroll.colStatus}</th>
+                  <th className="text-left px-3 py-3.5">{lang === "bn" ? "রেকর্ড স্ট্যাটাস" : "Record Status"}</th>
                   <th className="text-right px-5 py-3.5">{t.payroll.colSlip}</th>
                 </tr>
               </thead>
@@ -271,7 +307,7 @@ export function PayrollView({
                           value={rec.overtimeHours}
                           onChange={(e) =>
                             onUpdateRecord(rec.id, {
-                              overtimeHours: Math.max(0, Number(e.target.value) || 0),
+                              overtimeHours: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
                             })
                           }
                           className="w-16 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md disabled:bg-slate-50 disabled:text-slate-400 focus:outline-none focus:border-[#1E3A5F]"
@@ -390,10 +426,13 @@ export function PayrollView({
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">{t.payroll.paymentStatus}</div>
+                  <div className="text-slate-500">{lang === "bn" ? "রেকর্ড স্ট্যাটাস" : "Record Status"}</div>
                   <div className={`mt-0.5 ${statusTextClass(payslipRecord.status)}`}>
                     {translatePayrollStatus(payslipRecord.status, lang)}
-                    {payslipRecord.paidAt ? ` (${payslipRecord.paidAt})` : ""}
+                    {payslipRecord.paidAt ? ` (${lang === "bn" ? "তারিখ" : "date"}: ${payslipRecord.paidAt})` : ""}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {lang === "bn" ? "যাচাইকৃত পেমেন্ট লেনদেন নয়" : "Not a verified payment transaction"}
                   </div>
                 </div>
                 <div>

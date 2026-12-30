@@ -1,0 +1,12 @@
+ package.json                     |  16 +-
+ src/App.tsx                      | 349 +++++++++++++++++++++++-----
+ src/components/EmployeesView.tsx | 476 ++++++++++++++++++++++++++-------------
+ src/components/InventoryView.tsx | 389 ++++++++++++++++++++++++++------
+ src/components/OverviewView.tsx  | 320 ++++++++++++++++++++++----
+ src/components/PayrollView.tsx   |  51 ++++-
+ src/data/seed.ts                 |   7 +-
+ src/i18n/translations.ts         |   1 +
+ src/types.ts                     |  62 ++++-
+ src/utils/assistantEngine.ts     | 235 ++++++++++++++++---
+ src/utils/storage.ts             |  66 ++++--
+ 11 files changed, 1592 insertions(+), 380 deletions(-)

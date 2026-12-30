@@ -63,6 +63,7 @@ function buildActionProposals(
 
       const currQty = matchedGarment.sizes[matchedSize] ?? 0;
       const nextQty = Math.max(0, currQty + delta);
+      const wasClamped = delta < 0 && currQty + delta < 0;
 
       actions.push({
         id: `act-${Date.now()}-stock`,
@@ -71,8 +72,8 @@ function buildActionProposals(
           ? `${delta >= 0 ? "স্টক যোগ" : "স্টক কর্তন"}: ${Math.abs(delta)} × ${matchedGarment.sku} (${matchedSize})`
           : `${delta >= 0 ? "Restock" : "Deduct"} ${Math.abs(delta)} × ${matchedGarment.sku} (${matchedSize})`,
         summary: bn
-          ? `${matchedGarment.name} · বর্তমান: ${currQty} → নতুন: ${nextQty} পিস`
-          : `${matchedGarment.name} · Current: ${currQty} → New: ${nextQty} units`,
+          ? `${matchedGarment.name} · বর্তমান: ${currQty} → নতুন: ${nextQty} পিস${wasClamped ? " (স্টক ০-এর নিচে নামবে না)" : ""}`
+          : `${matchedGarment.name} · Current: ${currQty} → New: ${nextQty} units${wasClamped ? " (clamped at 0)" : ""}`,
         payload: {
           garmentId: matchedGarment.id,
           sku: matchedGarment.sku,
@@ -84,8 +85,8 @@ function buildActionProposals(
       });
 
       const note = bn
-        ? `নিশ্চিতকরণের জন্য প্রস্তাব প্রস্তুত করা হয়েছে: **${matchedGarment.name}** (${matchedGarment.sku}, সাইজ ${matchedSize}) — ${currQty} পিস থেকে ${nextQty} পিস হবে। অনুগ্রহ করে নিচে 'নিশ্চিত ও প্রয়োগ করুন' বাটনে চাপুন।`
-        : `Prepared a stock adjustment proposal for **${matchedGarment.name}** (${matchedGarment.sku}, size ${matchedSize}): ${currQty} → ${nextQty} units. Please confirm below before saving.`;
+        ? `নিশ্চিতকরণের জন্য প্রস্তাব প্রস্তুত করা হয়েছে: **${matchedGarment.name}** (${matchedGarment.sku}, সাইজ ${matchedSize}) — ${currQty} পিস থেকে ${nextQty} পিস হবে।${wasClamped ? " অনুরোধকৃত পরিমাণ উপলব্ধ স্টকের চেয়ে বেশি, তাই ০-তে সীমাবদ্ধ করা হবে।" : ""} অনুগ্রহ করে নিচে 'নিশ্চিত ও প্রয়োগ করুন' বাটনে চাপুন।`
+        : `Prepared a stock adjustment proposal for **${matchedGarment.name}** (${matchedGarment.sku}, size ${matchedSize}): ${currQty} → ${nextQty} units.${wasClamped ? " Requested deduction exceeded available stock; it will be clamped at 0." : ""} Please confirm below before saving.`;
       return { actions, summaryNote: note };
     }
   }
@@ -108,6 +109,18 @@ function buildActionProposals(
     );
 
     if (matchedEmp) {
+      const payrollRecord = state.payroll.find(
+        (r) => r.employeeId === matchedEmp.id && r.period === state.currentPeriod
+      );
+      if (!payrollRecord) {
+        return {
+          actions: [],
+          summaryNote: bn
+            ? `**${matchedEmp.name}**-এর জন্য ${state.currentPeriod} সময়ের কোনো বেতন রেকর্ড পাওয়া যায়নি। তাই কোনো পরিবর্তনের প্রস্তাব করা হলো না। আগে বেতন রেকর্ড তৈরি/সিঙ্ক করুন।`
+            : `No payroll record found for **${matchedEmp.name}** in ${state.currentPeriod}. No change was proposed. Create/sync the payroll record first.`,
+        };
+      }
+
       const amtMatch = rawQuery.match(/(?:\$|৳|tk|bdt|usd)?\s*(\d+(?:\.\d+)?)/i);
       const amount = Math.max(1, amtMatch ? Number(amtMatch[1]) : 50);
       const bonusDelta = wantsDeduction && !wantsBonus ? 0 : amount;
@@ -120,8 +133,8 @@ function buildActionProposals(
           ? `বেতন সমন্বয়: ${matchedEmp.name}`
           : `Adjust Payroll: ${matchedEmp.name}`,
         summary: bn
-          ? `${state.currentPeriod} · ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} বোনাস` : `+${formatCurrency(deductionDelta, state.currency)} কর্তন`}`
-          : `${state.currentPeriod} · ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} bonus` : `+${formatCurrency(deductionDelta, state.currency)} deduction`}`,
+          ? `${state.currentPeriod} · ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} বোনাস` : `+${formatCurrency(deductionDelta, state.currency)} কর্তন`} (বর্তমান নেট: ${formatCurrency(payrollRecord.netPay, state.currency)})`
+          : `${state.currentPeriod} · ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} bonus` : `+${formatCurrency(deductionDelta, state.currency)} deduction`} (current net: ${formatCurrency(payrollRecord.netPay, state.currency)})`,
         payload: {
           employeeId: matchedEmp.id,
           employeeName: matchedEmp.name,
@@ -133,8 +146,8 @@ function buildActionProposals(
       });
 
       const note = bn
-        ? `**${matchedEmp.name}**-এর ${state.currentPeriod} মাসের বেতনে ${formatCurrency(amount, state.currency)} ${bonusDelta > 0 ? "বোনাস যোগ" : "কর্তন"} করার প্রস্তাব তৈরি হয়েছে। পরিবর্তন সংরক্ষণ করতে নিচে নিশ্চিত করুন।`
-        : `Prepared a payroll update for **${matchedEmp.name}** (${state.currentPeriod}): ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} bonus` : `+${formatCurrency(deductionDelta, state.currency)} deduction`}. Confirm below to apply.`;
+        ? `**${matchedEmp.name}**-এর ${state.currentPeriod} মাসের বেতনে ${formatCurrency(amount, state.currency)} ${bonusDelta > 0 ? "বোনাস যোগ" : "কর্তন"} করার প্রস্তাব তৈরি হয়েছে (বর্তমান নেট: ${formatCurrency(payrollRecord.netPay, state.currency)})। পরিবর্তন সংরক্ষণ করতে নিচে নিশ্চিত করুন।`
+        : `Prepared a payroll update for **${matchedEmp.name}** (${state.currentPeriod}): ${bonusDelta > 0 ? `+${formatCurrency(bonusDelta, state.currency)} bonus` : `+${formatCurrency(deductionDelta, state.currency)} deduction`} (current net: ${formatCurrency(payrollRecord.netPay, state.currency)}). Confirm below to apply.`;
       return { actions, summaryNote: note };
     }
   }
@@ -314,30 +327,41 @@ export function runRuleBasedAssistant(
     ).length;
     const periodPay = state.payroll.filter((p) => p.period === state.currentPeriod);
     const netPay = periodPay.reduce((s, p) => s + p.netPay, 0);
-    const totalSales = state.employees.reduce((s, e) => s + e.monthlySales, 0);
+    const totalSales = state.employees.reduce((s, e) => s + (e.monthlySales || 0), 0);
     const openPOs = state.purchaseOrders.filter((po) => po.status !== "Received");
-    const openPOVal = openPOs.reduce((s, po) => s + po.totalCost, 0);
+    const receivedPOs = state.purchaseOrders.filter((po) => po.status === "Received");
+    const openPOVal = openPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
+    const receivedPOVal = receivedPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
+    const saleMoves = state.movements.filter((m) => m.type === "Sale");
+    const returnMoves = state.movements.filter((m) => m.type === "Return");
+    const soldUnitsGross = saleMoves.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+    const returnedUnits = returnMoves.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+    const soldUnits = Math.max(0, soldUnitsGross - returnedUnits);
+    const margin = retailVal - costVal;
+    const marginPct = retailVal > 0 ? ((margin / retailVal) * 100).toFixed(1) : "0";
 
     return {
       text: bn
         ? `📊 **${state.shopName} — সম্পূর্ণ ব্যবসায়িক রিপোর্ট (${state.currentPeriod})**\n\n` +
           `• 👥 **কর্মচারী ও হাজিরা**: মোট ${state.employees.length} জন (আজ উপস্থিত: ${present} জন, ছুটি/অনুপস্থিত: ${away} জন)\n` +
           `• 💰 **মাসিক বেতন (${state.currentPeriod})**: মোট নিট প্রদেয় ${formatCurrency(netPay, c)} (${periodPay.length}টি রেকর্ড)\n` +
-          `• 📈 **মাসিক বিক্রয় (ফ্লোর)**: ${formatCurrency(totalSales, c)}\n` +
+          `• 📈 **মাসিক বিক্রয় (দায়বদ্ধ, ম্যানুয়াল)**: ${formatCurrency(totalSales, c)} • মুভমেন্ট অনুযায়ী নেট বিক্রিত (ইউনিট): ${soldUnits} (সেল ${saleMoves.length}টি, ফেরত ${returnMoves.length}টি)\n` +
           `• 👕 **পোশাক মজুদ**: ${state.inventory.length}টি SKU · মোট ${totalUnits} পিস\n` +
-          `  - ক্রয়মূল্য: ${formatCurrency(costVal, c)} | বিক্রয়মূল্য: ${formatCurrency(retailVal, c)}\n` +
+          `  - ক্রয়মূল্য: ${formatCurrency(costVal, c)} | বিক্রয়মূল্য: ${formatCurrency(retailVal, c)} | সম্ভাব্য মার্জিন: ${formatCurrency(margin, c)} (${marginPct}%)\n` +
           `• ⚠️ **কম স্টক / সাইজ শেষ**: ${lowCount}টি পোশাক সতর্কতায় আছে\n` +
-          `• 📦 **সাপ্লায়ার ও ক্রয় অর্ডার**: ${state.suppliers.length} জন সাপ্লায়ার · ${openPOs.length}টি খোলা PO (${formatCurrency(openPOVal, c)})`
+          `• 📦 **সাপ্লায়ার ও ক্রয় অর্ডার**: ${state.suppliers.length} জন সাপ্লায়ার · খোলা PO: ${openPOs.length} (${formatCurrency(openPOVal, c)}) · গৃহীত PO: ${receivedPOs.length} (${formatCurrency(receivedPOVal, c)})\n` +
+          `• ℹ️ **নোট**: অন্য কোনো খরচের রেকর্ড সিস্টেমে নেই; লাভ/ক্ষতি শুধু রেকর্ডকৃত মূল্য ডাটা থেকে দেখানো হয়েছে।`
         : `📊 **${state.shopName} — Store Operations Report (${state.currentPeriod})**\n\n` +
           `• 👥 **Staff & Attendance**: ${state.employees.length} total (${present} Present today, ${away} Leave/Absent)\n` +
           `• 💰 **Payroll (${state.currentPeriod})**: ${formatCurrency(netPay, c)} total net pay (${periodPay.length} records)\n` +
-          `• 📈 **Attributed Monthly Sales**: ${formatCurrency(totalSales, c)}\n` +
+          `• 📈 **Attributed Monthly Sales**: ${formatCurrency(totalSales, c)} • Net sold units (movements): ${soldUnits} (${saleMoves.length} sale, ${returnMoves.length} return)\n` +
           `• 👕 **Garment Inventory**: ${state.inventory.length} SKUs · ${totalUnits} units\n` +
-          `  - Cost Value: ${formatCurrency(costVal, c)} | Retail Value: ${formatCurrency(retailVal, c)}\n` +
+          `  - Cost Value: ${formatCurrency(costVal, c)} | Retail Value: ${formatCurrency(retailVal, c)} | Potential Margin: ${formatCurrency(margin, c)} (${marginPct}%)\n` +
           `• ⚠️ **Low Stock / Sold-Out Sizes**: ${lowCount} SKU(s) need attention\n` +
-          `• 📦 **Suppliers & Open POs**: ${state.suppliers.length} suppliers · ${openPOs.length} open PO(s) totaling ${formatCurrency(openPOVal, c)}`,
+          `• 📦 **Suppliers & POs**: ${state.suppliers.length} suppliers · Open: ${openPOs.length} (${formatCurrency(openPOVal, c)}) · Received: ${receivedPOs.length} (${formatCurrency(receivedPOVal, c)})\n` +
+          `• ℹ️ **Note**: No other expense records are stored; profit shown only where catalog cost/price data exists.`,
       source: "offline-rules",
-      toolsUsed: ["employees", "payroll", "inventory", "purchase_orders"],
+      toolsUsed: ["employees", "payroll", "inventory", "purchase_orders", "stock_movements"],
       proposedActions: [],
     };
   }
@@ -471,7 +495,7 @@ export function runRuleBasedAssistant(
     };
   }
 
-  // 5. Top Sales Staff / Floor Sales & Stock Movements
+  // 5. Top Sales Staff / Floor Sales & Stock Movements / Best-selling products / Trend
   const isTopSalesQ =
     (q.includes("top") && (q.includes("sale") || q.includes("sell") || q.includes("staff"))) ||
     q.includes("বিক্রয়কর্মী") ||
@@ -483,29 +507,67 @@ export function runRuleBasedAssistant(
     q.includes("sales") ||
     q.includes("movement") ||
     q.includes("sold") ||
+    q.includes("sell") ||
     q.includes("revenue") ||
+    q.includes("trend") ||
+    q.includes("best sell") ||
+    q.includes("best-sell") ||
     q.includes("বিক্রি") ||
     q.includes("বিক্রয়") ||
-    q.includes("লেনদেন");
+    q.includes("লেনদেন") ||
+    q.includes("ট্রেন্ড");
 
   if (isSalesMovementQ) {
     const ranked = [...state.employees]
-      .filter((e) => e.monthlySales > 0)
+      .filter((e) => (e.monthlySales || 0) > 0)
       .sort((a, b) => b.monthlySales - a.monthlySales);
-    const totalAttrSales = ranked.reduce((s, e) => s + e.monthlySales, 0);
+    const totalAttrSales = ranked.reduce((s, e) => s + (e.monthlySales || 0), 0);
     const totalCommEarned = ranked.reduce(
-      (s, e) => s + (e.monthlySales * e.commissionRate) / 100,
+      (s, e) => s + ((e.monthlySales || 0) * (e.commissionRate || 0)) / 100,
       0
     );
 
     const salesMovements = state.movements.filter((m) => m.type === "Sale");
+    const returnMovements = state.movements.filter((m) => m.type === "Return");
+    const soldUnitsGross = salesMovements.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+    const returnedUnits = returnMovements.reduce((s, m) => s + Math.abs(m.delta || 0), 0);
+    const soldUnitsTotal = Math.max(0, soldUnitsGross - returnedUnits);
     const recentMoves = state.movements.slice(0, 6);
+
+    // Best-selling products by sold units (real movement data)
+    const soldBySku = new Map<string, { sku: string; name: string; units: number }>();
+    for (const m of salesMovements) {
+      const key = m.garmentId || m.sku;
+      const prev = soldBySku.get(key) || { sku: m.sku, name: m.garmentName, units: 0 };
+      prev.units += Math.abs(m.delta || 0);
+      soldBySku.set(key, prev);
+    }
+    const bestProducts = [...soldBySku.values()].sort((a, b) => b.units - a.units).slice(0, 5);
+
+    // Simple last-7-day units trend (real)
+    const dayMap = new Map<string, number>();
+    for (const m of salesMovements) {
+      const d = new Date(m.createdAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      dayMap.set(key, (dayMap.get(key) || 0) + Math.abs(m.delta || 0));
+    }
+    const trend: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const label = d.toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "2-digit", month: "short" });
+      trend.push(`${label}: ${dayMap.get(key) || 0}`);
+    }
 
     const sellerLines = ranked.map(
       (e, i) =>
         `${i + 1}. **${e.name}** (${e.role}) — ${formatCurrency(e.monthlySales, c)} (${e.commissionRate}% = ${formatCurrency((e.monthlySales * e.commissionRate) / 100, c)})`
     );
-
+    const productLines = bestProducts.map(
+      (p, i) => `${i + 1}. **${p.sku}** ${p.name} — ${p.units} ${bn ? "ইউনিট বিক্রি" : "units sold"}`
+    );
     const moveLines = recentMoves.map(
       (m) =>
         `• [${m.type}] ${m.sku} ${m.garmentName} (${m.size}): ${m.delta >= 0 ? "+" : ""}${m.delta} → ${bn ? "ব্যালেন্স" : "bal"} ${m.balanceAfter} (${m.note})`
@@ -514,15 +576,21 @@ export function runRuleBasedAssistant(
     return {
       text: bn
         ? `📈 **বিক্রয় ও লেনদেন সারসংক্ষেপ (${state.currentPeriod})**\n` +
-          `মোট ফ্লোর বিক্রয়: **${formatCurrency(totalAttrSales, c)}** (মোট কমিশন: ${formatCurrency(totalCommEarned, c)})\n\n` +
-          `**বিক্রয়কর্মীদের তালিকা**:\n${sellerLines.join("\n") || "কোনো বিক্রয় তথ্য নেই।"}\n\n` +
+          `মোট ফ্লোর বিক্রয় (আরোপিত): **${formatCurrency(totalAttrSales, c)}** (মোট কমিশন: ${formatCurrency(totalCommEarned, c)})\n` +
+          `মোট বিক্রিত ইউনিট (মুভমেন্ট থেকে): **${soldUnitsTotal}** (${salesMovements.length}টি সেল রেকর্ড)\n\n` +
+          `**সেরা বিক্রিত পণ্য (রেকর্ডকৃত)**:\n${productLines.join("\n") || "কোনো বিক্রয় মুভমেন্ট নেই।"}\n\n` +
+          `**শেষ ৭ দিনের বিক্রয় ইউনিট (রেকর্ডকৃত)**:\n${trend.join(" | ")}\n\n` +
+          `**শীর্ষ বিক্রয়কর্মী**:\n${sellerLines.join("\n") || "কোনো বিক্রয় তথ্য নেই।"}\n\n` +
           `**সাম্প্রতিক স্টক লেনদেন (${salesMovements.length}টি বিক্রয় রেকর্ডসহ মোট ${state.movements.length}টি)**:\n${moveLines.join("\n") || "এখনো কোনো লেনদেন নেই।"}`
         : `📈 **Sales & Stock Movements (${state.currentPeriod})**\n` +
-          `Total Attributed Floor Sales: **${formatCurrency(totalAttrSales, c)}** (Earned Commissions: ${formatCurrency(totalCommEarned, c)})\n\n` +
+          `Total Attributed Floor Sales: **${formatCurrency(totalAttrSales, c)}** (Earned Commissions: ${formatCurrency(totalCommEarned, c)})\n` +
+          `Net Sold Units (from movements): **${soldUnitsTotal}** (${salesMovements.length} sale, ${returnMovements.length} return records)\n\n` +
+          `**Best-Selling Products (recorded movements)**:\n${productLines.join("\n") || "No sale movements recorded yet."}\n\n` +
+          `**Last 7 Days Sold Units (recorded)**:\n${trend.join(" | ")}\n\n` +
           `**Top Sales Staff**:\n${sellerLines.join("\n") || "No sales recorded."}\n\n` +
-          `**Recent Stock Movements (${salesMovements.length} sale logs / ${state.movements.length} total)**:\n${moveLines.join("\n") || "No movements logged yet."}`,
+          `**Recent Stock Movements (${salesMovements.length} sale / ${returnMovements.length} return / ${state.movements.length} total)**:\n${moveLines.join("\n") || "No movements logged yet."}`,
       source: "offline-rules",
-      toolsUsed: ["employee_sales", "stock_movements"],
+      toolsUsed: ["employee_sales", "stock_movements", "best_sellers"],
       proposedActions: [],
     };
   }
@@ -604,6 +672,44 @@ export function runRuleBasedAssistant(
     };
   }
 
+  // 6b. Customers / sales / orders (real local records when present)
+  const isCustomerQ =
+    q.includes("customer") ||
+    q.includes("clients") ||
+    q.includes("গ্রাহক") ||
+    q.includes("কাস্টমার");
+  const isOrderQ =
+    q.includes("order") ||
+    q.includes("অর্ডার");
+  const isEcomOrderQ =
+    q.includes("e-commerce") ||
+    q.includes("ecommerce") ||
+    q.includes("online order") ||
+    q.includes("অনলাইন অর্ডার") ||
+    q.includes("website order");
+  const isSupplierOrPoQEarly = q.includes("supplier") || q.includes("vendor") || q.includes("purchase order") || /\bpo\b/.test(q) || q.includes("সাপ্লায়ার") || q.includes("ক্রয় আদেশ") || q.includes("ক্রয় অর্ডার");
+  if (isCustomerQ || isEcomOrderQ || (isOrderQ && !isSupplierOrPoQEarly)) {
+    const customers = state.customers || [];
+    const sales = state.sales || [];
+    const orders = state.orders || [];
+    const completed = sales.filter((sr) => sr.status === "Completed");
+    const salesTotal = completed.reduce((sum, r) => sum + (r.total || 0), 0);
+    const pendingOrders = orders.filter((o) => o.status === "Pending" || o.status === "Processing" || o.status === "Ready");
+    const lines = [
+      bn ? `গ্রাহক (লোকাল): ${customers.length}` : `Customers (local): ${customers.length}`,
+      bn ? `বিক্রয় ইনভয়েস: ${sales.length} (সম্পন্ন ${completed.length}, মোট ${formatCurrency(salesTotal, c)})` : `Sales invoices: ${sales.length} (completed ${completed.length}, total ${formatCurrency(salesTotal, c)})`,
+      bn ? `অর্ডার: ${orders.length} (অপেক্ষমান/সক্রিয় ${pendingOrders.length})` : `Orders: ${orders.length} (pending/active ${pendingOrders.length})`,
+    ];
+    const recentSales = sales.slice(0,5).map(sr => `• ${sr.invoiceNumber} — ${sr.customerName} — ${formatCurrency(sr.total, c)} — ${sr.status}`).join("\n");
+    return {
+      text: (bn
+        ? `📒 **গ্রাহক/বিক্রয়/অর্ডার (লোকাল রেকর্ড; কোনো অনলাইন পেমেন্ট গেটওয়ে/একাউন্ট সিঙ্ক নেই)**\n${lines.join("\n")}\n\nসাম্প্রতিক বিক্রয়:\n${recentSales || "• নেই"}`
+        : `📒 **Customers/Sales/Orders (local records only; no online payment gateway/account sync)**\n${lines.join("\n")}\n\nRecent sales:\n${recentSales || "• None"}`),
+      source: "offline-rules",
+      toolsUsed: ["customers", "sales", "orders"],
+      proposedActions: [],
+    };
+  }
   // 7. Suppliers & Purchase Orders
   const isSupplierOrPoQ =
     q.includes("supplier") ||
@@ -639,6 +745,77 @@ export function runRuleBasedAssistant(
           `**Purchase Orders**:\n${poLines.join("\n") || "No purchase orders created yet."}`,
       source: "offline-rules",
       toolsUsed: ["suppliers", "purchase_orders"],
+      proposedActions: [],
+    };
+  }
+
+  // 7b. Profit / Margin / Purchase cost summary (real data only)
+  const isProfitQ =
+    q.includes("profit") ||
+    q.includes("margin") ||
+    q.includes("loss") ||
+    q.includes("লাভ") ||
+    q.includes("মার্জিন") ||
+    q.includes("ক্ষতি");
+  const isPurchaseCostQ =
+    q.includes("purchase cost") ||
+    q.includes("purchase spend") ||
+    q.includes("spent on purchase") ||
+    q.includes("buying cost") ||
+    q.includes("ক্রয় খরচ") ||
+    q.includes("ক্রয় মূল্য মোট") ||
+    (q.includes("purchase") && (q.includes("cost") || q.includes("spend") || q.includes("total")));
+
+  if (isProfitQ || isPurchaseCostQ) {
+    const totalUnits = state.inventory.reduce((s, g) => s + getGarmentTotalUnits(g), 0);
+    const costVal = state.inventory.reduce((s, g) => s + getGarmentTotalUnits(g) * g.costPrice, 0);
+    const retailVal = state.inventory.reduce((s, g) => s + getGarmentTotalUnits(g) * g.retailPrice, 0);
+    const potentialMargin = retailVal - costVal;
+    const marginPct = retailVal > 0 ? ((potentialMargin / retailVal) * 100).toFixed(1) : "0";
+    const openPOs = state.purchaseOrders.filter((po) => po.status !== "Received");
+    const receivedPOs = state.purchaseOrders.filter((po) => po.status === "Received");
+    const openPOVal = openPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
+    const receivedPOVal = receivedPOs.reduce((s, po) => s + (po.totalCost || 0), 0);
+    const totalAttrSales = state.employees.reduce((s, e) => s + (e.monthlySales || 0), 0);
+    const periodPay = state.payroll.filter((p) => p.period === state.currentPeriod).reduce((s, p) => s + p.netPay, 0);
+    const saleMoves = state.movements.filter((m) => m.type === "Sale");
+    let estSoldRetail = 0;
+    let estSoldCost = 0;
+    for (const m of saleMoves) {
+      const g = state.inventory.find((x) => x.id === m.garmentId);
+      if (!g) continue;
+      const units = Math.abs(m.delta || 0);
+      estSoldRetail += units * g.retailPrice;
+      estSoldCost += units * g.costPrice;
+    }
+    const estSoldMargin = estSoldRetail - estSoldCost;
+
+    return {
+      text: bn
+        ? `💹 **লাভ/মার্জিন ও ক্রয় খরচ (রেকর্ডকৃত ডাটা)**\n\n` +
+          `**ইনভেন্টরি (ক্যাটালগ মূল্য, বাস্তব স্টক)**:\n` +
+          `• বিক্রয়মূল্য: ${formatCurrency(retailVal, c)} | ক্রয়মূল্য: ${formatCurrency(costVal, c)} | সম্ভাব্য গ্রস মার্জিন: **${formatCurrency(potentialMargin, c)}** (${marginPct}%)\n` +
+          `• মোট স্টক: ${totalUnits} ইউনিট (${state.inventory.length} SKU)\n\n` +
+          `**বিক্রয় মুভমেন্ট (ক্যাটালগ মূল্য অনুমান, ডিসকাউন্ট রেকর্ড নেই)**:\n` +
+          `• বিক্রিত ইউনিট: ${saleMoves.reduce((s, m) => s + Math.abs(m.delta || 0), 0)} | আনুমানিক বিক্রয় মূল্য: ${formatCurrency(estSoldRetail, c)} | আনুমানিক ক্রয় মূল্য: ${formatCurrency(estSoldCost, c)} | আনুমানিক গ্রস মার্জিন: ${formatCurrency(estSoldMargin, c)}\n\n` +
+          `**ক্রয় অর্ডার (রেকর্ডকৃত)**:\n` +
+          `• গৃহীত PO: ${receivedPOs.length}টি (${formatCurrency(receivedPOVal, c)}) | খোলা PO: ${openPOs.length}টি (${formatCurrency(openPOVal, c)})\n\n` +
+          `**অন্যান্য রেকর্ডকৃত সংখ্যা**:\n` +
+          `• আরোপিত ফ্লোর বিক্রয়: ${formatCurrency(totalAttrSales, c)} | বেতন দায় (${state.currentPeriod}): ${formatCurrency(periodPay, c)}\n\n` +
+          `ℹ️ নোট: সিস্টেমে অন্য খরচ (ভাড়া/ইউটিলিটি ইত্যাদি) রেকর্ড নেই, তাই নেট লাভ নির্ণয় করা হয়নি।`
+        : `💹 **Profit/Margin & Purchase Costs (recorded data only)**\n\n` +
+          `**Inventory (catalog prices, current stock)**:\n` +
+          `• Retail value: ${formatCurrency(retailVal, c)} | Cost value: ${formatCurrency(costVal, c)} | Potential gross margin: **${formatCurrency(potentialMargin, c)}** (${marginPct}%)\n` +
+          `• Stock: ${totalUnits} units (${state.inventory.length} SKUs)\n\n` +
+          `**Sold movements (estimated at catalog prices; discounts not recorded)**:\n` +
+          `• Sold units: ${saleMoves.reduce((s, m) => s + Math.abs(m.delta || 0), 0)} | Est. revenue: ${formatCurrency(estSoldRetail, c)} | Est. cost: ${formatCurrency(estSoldCost, c)} | Est. gross margin: ${formatCurrency(estSoldMargin, c)}\n\n` +
+          `**Purchase orders (recorded)**:\n` +
+          `• Received POs: ${receivedPOs.length} (${formatCurrency(receivedPOVal, c)}) | Open POs: ${openPOs.length} (${formatCurrency(openPOVal, c)})\n\n` +
+          `**Other recorded figures**:\n` +
+          `• Attributed floor sales: ${formatCurrency(totalAttrSales, c)} | Payroll obligation (${state.currentPeriod}): ${formatCurrency(periodPay, c)}\n\n` +
+          `ℹ️ Note: No other expense records (rent/utilities/etc.) are stored, so net profit is not fabricated.`,
+      source: "offline-rules",
+      toolsUsed: ["inventory_valuation", "purchase_orders", "stock_movements", "payroll_ledger"],
       proposedActions: [],
     };
   }
@@ -884,3 +1061,5 @@ export async function askBusinessAssistant(
     window.clearTimeout(timer);
   }
 }
+
+

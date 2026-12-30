@@ -1,0 +1,18 @@
+ M package.json
+ M src/App.tsx
+ M src/components/EmployeesView.tsx
+ M src/components/InventoryView.tsx
+ M src/components/OverviewView.tsx
+ M src/components/PayrollView.tsx
+ M src/data/seed.ts
+ M src/i18n/translations.ts
+ M src/types.ts
+ M src/utils/assistantEngine.ts
+ M src/utils/storage.ts
+?? AUTONOMOUS_REPAIR_PROGRESS.md
+?? package-lock.json
+?? playwright.config.ts
+?? reports/
+?? src/components/SalesView.tsx
+?? test-results/
+?? tests/

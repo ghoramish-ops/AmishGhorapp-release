@@ -757,6 +757,7 @@ export function translatePOStatus(status: POStatus, lang: Language): string {
   const map: Record<POStatus, string> = {
     Draft: "খসড়া",
     Ordered: "অর্ডারকৃত",
+    "Partially Received": "আংশিক গৃহীত",
     Received: "গৃহীত",
   };
   return map[status] || status;

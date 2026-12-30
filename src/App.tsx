@@ -11,7 +11,9 @@ import {
   Menu,
   Package,
   Plus,
+  ReceiptText,
   RotateCcw,
+  ShoppingCart,
   SlidersHorizontal,
   Upload,
   Users,
@@ -43,6 +45,7 @@ import {
   loadChatHistory,
   loadLanguage,
   loadShopState,
+  parseShopStateBackup,
   resetShopState,
   saveAssistantSettings,
   saveChatHistory,
@@ -57,12 +60,15 @@ import { EmployeesView } from "./components/EmployeesView";
 import { PayrollView } from "./components/PayrollView";
 import { InventoryView } from "./components/InventoryView";
 import { AgentView } from "./components/AgentView";
+import { SalesView } from "./components/SalesView";
 
 export default function App() {
   const [state, setState] = useState<ShopState>(() => loadShopState());
   const [lang, setLangState] = useState<Language>(() => loadLanguage());
   const [activeView, setActiveView] = useState<AppView>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const stateRef = useRef(state);
+  useEffect(() => { stateRef.current = state; }, [state]);
 
   const [showAddEmployee, setShowAddEmployee] = useState(false);
   const [showAddGarment, setShowAddGarment] = useState(false);
@@ -118,38 +124,82 @@ export default function App() {
     { id: "employees", label: t.nav.employees, icon: Users },
     { id: "payroll", label: t.nav.payroll, icon: Wallet },
     { id: "inventory", label: t.nav.inventory, icon: Package },
+    { id: "sales", label: lang === "bn" ? "বিক্রয়/অর্ডার" : "Sales / Orders", icon: ShoppingCart },
     ...(assistantSettings.enabled
       ? [{ id: "agent" as AppView, label: t.nav.agent, icon: Bot }]
       : []),
   ];
 
   // Employee Handlers
-  const handleSaveEmployee = (emp: Employee, isNew: boolean) => {
-    setState((prev) => {
-      const employees = isNew
-        ? [...prev.employees, emp]
-        : prev.employees.map((e) => (e.id === emp.id ? emp : e));
+  const handleSaveEmployee = (emp: Employee, isNew: boolean): boolean => {
+    const normalized: Employee = {
+      ...emp,
+      code: emp.code.trim(),
+      name: emp.name.trim(),
+      role: emp.role.trim() || emp.role,
+      daysWorkedMonth: Math.max(0, Math.min(31, Math.round(Number(emp.daysWorkedMonth) || 0))),
+      hoursWorkedMonth: Math.max(0, Math.min(400, Math.round(Number(emp.hoursWorkedMonth) || 0))),
+      monthlySales: Math.max(0, Number(emp.monthlySales) || 0),
+      baseRate: Math.max(0, Number(emp.baseRate) || 0),
+      commissionRate: Math.max(0, Math.min(100, Number(emp.commissionRate) || 0)),
+      leaveBalanceDays: Math.max(0, Math.min(365, Math.round(Number(emp.leaveBalanceDays ?? 0) || 0))),
+      leaveTakenDays: Math.max(0, Math.min(365, Math.round(Number(emp.leaveTakenDays ?? 0) || 0))),
+      attendanceToday:
+        emp.status === "On Leave"
+          ? "Leave"
+          : emp.status === "Inactive" && (emp.attendanceToday === "Present" || emp.attendanceToday === "Half Day")
+            ? "Absent"
+            : emp.attendanceToday,
+    };
 
-      const periodId = `pay-${prev.currentPeriod.toLowerCase().replace(/\s+/g, "-")}-${emp.id}`;
+    const duplicateCode = state.employees.some(
+      (e) => e.id !== normalized.id && e.code.trim().toLowerCase() === normalized.code.toLowerCase()
+    );
+    if (duplicateCode) {
+      showToast(lang === "bn" ? "কর্মচারী কোড আগে থেকেই আছে" : "Employee code already exists");
+      return false;
+    }
+
+    setState((prev) => {
+      const duplicateCodeInPrev = prev.employees.some(
+        (e) => e.id !== normalized.id && e.code.trim().toLowerCase() === normalized.code.toLowerCase()
+      );
+      if (duplicateCodeInPrev) return prev;
+      const duplicateId = isNew && prev.employees.some((e) => e.id === normalized.id);
+      const safeEmp = duplicateId ? { ...normalized, id: `emp-${Date.now()}` } : normalized;
+
+      const employees = isNew
+        ? [...prev.employees, safeEmp]
+        : prev.employees.map((e) => (e.id === safeEmp.id ? safeEmp : e));
+
+      const periodId = `pay-${prev.currentPeriod.toLowerCase().replace(/\s+/g, "-")}-${safeEmp.id}`;
       const existingPay = prev.payroll.find(
-        (p) => p.employeeId === emp.id && p.period === prev.currentPeriod
+        (p) => p.employeeId === safeEmp.id && p.period === prev.currentPeriod
       );
       let payroll = prev.payroll;
       if (isNew) {
-        payroll = [...prev.payroll, computePayrollEntry(emp, prev.currentPeriod)];
+        payroll = [...prev.payroll, computePayrollEntry(safeEmp, prev.currentPeriod)];
       } else if (existingPay && existingPay.status !== "Paid") {
         payroll = prev.payroll.map((p) =>
-          p.id === existingPay.id ? computePayrollEntry(emp, prev.currentPeriod, p) : p
+          p.id === existingPay.id ? computePayrollEntry(safeEmp, prev.currentPeriod, p) : p
+        );
+      } else if (existingPay && existingPay.status === "Paid") {
+        // Preserve historical paid amounts/payment status; keep identity fields in sync.
+        payroll = prev.payroll.map((p) =>
+          p.employeeId === safeEmp.id
+            ? { ...p, employeeName: safeEmp.name, role: safeEmp.role, department: safeEmp.department }
+            : p
         );
       } else if (!existingPay) {
         payroll = [
           ...prev.payroll,
-          { ...computePayrollEntry(emp, prev.currentPeriod), id: periodId },
+          { ...computePayrollEntry(safeEmp, prev.currentPeriod), id: periodId },
         ];
       }
       return { ...prev, employees, payroll };
     });
-    showToast(isNew ? `${t.toasts.addedEmp}: ${emp.name}` : `${t.toasts.updatedEmp}: ${emp.name}`);
+    showToast(isNew ? `${t.toasts.addedEmp}: ${normalized.name}` : `${t.toasts.updatedEmp}: ${normalized.name}`);
+    return true;
   };
 
   const handleDeleteEmployee = (id: string) => {
@@ -165,9 +215,12 @@ export default function App() {
   const handleUpdateAttendance = (id: string, status: AttendanceStatus) => {
     setState((prev) => ({
       ...prev,
-      employees: prev.employees.map((e) =>
-        e.id === id ? { ...e, attendanceToday: status } : e
-      ),
+      employees: prev.employees.map((e) => {
+        if (e.id !== id) return e;
+        if (e.status === "Inactive") return { ...e, attendanceToday: "Absent" };
+        if (e.status === "On Leave") return { ...e, attendanceToday: "Leave" };
+        return { ...e, attendanceToday: status };
+      }),
     }));
   };
 
@@ -182,11 +235,14 @@ export default function App() {
   };
 
   const handleUpdateWorkStats = (id: string, days: number, hours: number, sales: number) => {
+    const safeDays = Math.max(0, Math.min(31, Math.round(Number(days) || 0)));
+    const safeHours = Math.max(0, Math.min(400, Math.round(Number(hours) || 0)));
+    const safeSales = Math.max(0, Number(sales) || 0);
     setState((prev) => ({
       ...prev,
       employees: prev.employees.map((e) =>
         e.id === id
-          ? { ...e, daysWorkedMonth: days, hoursWorkedMonth: hours, monthlySales: sales }
+          ? { ...e, daysWorkedMonth: safeDays, hoursWorkedMonth: safeHours, monthlySales: safeSales }
           : e
       ),
     }));
@@ -222,20 +278,19 @@ export default function App() {
       payroll: prev.payroll.map((rec) => {
         if (rec.id !== id) return rec;
         const emp = prev.employees.find((e) => e.id === rec.employeeId);
-        const overtimeHours =
-          updates.overtimeHours !== undefined ? updates.overtimeHours : rec.overtimeHours;
+        const overtimeHours = Math.max(0, Math.min(200,
+          updates.overtimeHours !== undefined ? Number(updates.overtimeHours) || 0 : rec.overtimeHours));
         const hourlyEq = emp
           ? emp.payType === "hourly"
             ? emp.baseRate
             : emp.baseRate / 200
           : 20;
         const overtimePay = Number((overtimeHours * hourlyEq * 1.5).toFixed(2));
-        const bonus = updates.bonus !== undefined ? updates.bonus : rec.bonus;
-        const deductions =
-          updates.deductions !== undefined ? updates.deductions : rec.deductions;
+        const bonus = Math.max(0, updates.bonus !== undefined ? Number(updates.bonus) || 0 : rec.bonus);
+        const deductions = Math.max(0, updates.deductions !== undefined ? Number(updates.deductions) || 0 : rec.deductions);
         const status = updates.status || rec.status;
         const netPay = Number(
-          (rec.basePay + overtimePay + rec.commission + bonus - deductions).toFixed(2)
+          Math.max(0, rec.basePay + overtimePay + rec.commission + bonus - deductions).toFixed(2)
         );
         return {
           ...rec,
@@ -349,18 +404,66 @@ export default function App() {
     showToast(`${t.toasts.poCreated}: ${newPO.poNumber}`);
   };
 
-  const handleReceivePO = (poId: string) => {
-    const po = state.purchaseOrders.find((p) => p.id === poId);
-    if (!po || po.status === "Received") return;
+  const handleReceivePO = (poId: string, qty?: number) => {
+    const sourcePo = state.purchaseOrders.find((p) => p.id === poId);
+    if (!sourcePo) return;
+    if (sourcePo.status === "Received") return;
+    const sourceRemaining = Math.max(0, sourcePo.quantity - (sourcePo.receivedQuantity || 0));
+    if (sourceRemaining <= 0) {
+      // Bad/inconsistent data: normalize status without adding stock.
+      setState((prev) => ({
+        ...prev,
+        purchaseOrders: prev.purchaseOrders.map((p) =>
+          p.id === poId && p.status !== "Received"
+            ? { ...p, status: "Received", receivedQuantity: p.quantity, receivedAt: p.receivedAt || new Date().toISOString() }
+            : p
+        ),
+      }));
+      showToast(`${t.toasts.poReceived} (${sourcePo.poNumber})`);
+      return;
+    }
+    const requested = Math.round(Number(qty ?? sourceRemaining));
+    if (!Number.isFinite(requested) || requested <= 0) {
+      showToast(lang === "bn" ? "গ্রহণের পরিমাণ সঠিক নয়" : "Invalid receive quantity");
+      return;
+    }
+    if (requested > sourceRemaining) {
+      showToast(lang === "bn" ? "অবশিষ্ট পরিমাণের বেশি গ্রহণ করা যাবে না" : "Cannot receive more than outstanding quantity");
+      return;
+    }
+    const targetExists = state.inventory.some((g) => g.id === sourcePo.garmentId);
+    if (!targetExists) {
+      showToast(lang === "bn" ? "PO পণ্যের SKU ইনভেন্টরিতে নেই; গ্রহণ করা হয়নি" : "PO garment SKU not found in inventory; receipt not applied.");
+      return;
+    }
+
     setState((prev) => {
+      const po = prev.purchaseOrders.find((p) => p.id === poId);
+      if (!po || po.status === "Received") return prev;
+      const remaining = Math.max(0, po.quantity - (po.receivedQuantity || 0));
+      if (remaining <= 0) {
+        return {
+          ...prev,
+          purchaseOrders: prev.purchaseOrders.map((p) =>
+            p.id === poId ? { ...p, status: "Received", receivedQuantity: p.quantity, receivedAt: p.receivedAt || new Date().toISOString() } : p
+          ),
+        };
+      }
+      if (requested > remaining) return prev;
+      const receiveQty = requested;
       const target = prev.inventory.find((g) => g.id === po.garmentId);
-      const current = target?.sizes[po.size] ?? 0;
-      const nextQty = current + po.quantity;
+      if (!target) return prev; // avoid recording receipt with no stock target
+      const current = target.sizes[po.size] ?? 0;
+      const nextQty = current + receiveQty;
+      const prevReceived = po.receivedQuantity || 0;
+      const newReceived = Math.min(po.quantity, prevReceived + receiveQty);
+      const fullyReceived = newReceived >= po.quantity;
+      const now = new Date().toISOString();
       return {
         ...prev,
         purchaseOrders: prev.purchaseOrders.map((p) =>
           p.id === poId
-            ? { ...p, status: "Received", receivedAt: new Date().toISOString() }
+            ? { ...p, status: fullyReceived ? "Received" : "Partially Received", receivedQuantity: newReceived, receivedAt: fullyReceived ? (p.receivedAt || now) : p.receivedAt }
             : p
         ),
         inventory: prev.inventory.map((g) =>
@@ -368,30 +471,28 @@ export default function App() {
             ? {
                 ...g,
                 sizes: { ...g.sizes, [po.size]: nextQty },
-                updatedAt: new Date().toISOString(),
+                updatedAt: now,
               }
             : g
         ),
-        movements: target
-          ? [
-              {
-                id: `mov-${Date.now()}`,
-                garmentId: target.id,
-                sku: target.sku,
-                garmentName: target.name,
-                size: po.size,
-                type: "Restock",
-                delta: po.quantity,
-                balanceAfter: nextQty,
-                note: `Received ${po.poNumber} from ${po.supplierName}`,
-                createdAt: new Date().toISOString(),
-              },
-              ...prev.movements,
-            ]
-          : prev.movements,
+        movements: [
+          {
+            id: `mov-${Date.now()}`,
+            garmentId: target.id,
+            sku: target.sku,
+            garmentName: target.name,
+            size: po.size,
+            type: "Restock",
+            delta: receiveQty,
+            balanceAfter: nextQty,
+            note: `Received ${receiveQty}/${po.quantity} for ${po.poNumber} from ${po.supplierName}`,
+            createdAt: now,
+          },
+          ...prev.movements,
+        ],
       };
     });
-    showToast(`${t.toasts.poReceived} (${po.poNumber})`);
+    showToast(`${t.toasts.poReceived} (${sourcePo.poNumber})`);
   };
 
   const handleDeletePO = (poId: string) => {
@@ -410,10 +511,131 @@ export default function App() {
     showToast(lang === "bn" ? `সাপ্লায়ার যুক্ত হয়েছে: ${supplier.name}` : `Added supplier: ${supplier.name}`);
   };
 
+  const handleRecordSale = (saleInput: { customerId?: string; customerName: string; paymentMethod: any; items: any[]; subtotal: number; discountAmount: number; total: number; note?: string; status?: any }): boolean => {
+    if (!saleInput.items || saleInput.items.length === 0) return false;
+    const now = new Date().toISOString();
+    // Deterministic pre-check against latest known state; mutation below also validates against prev.
+    const latest = stateRef.current;
+    const canSell = saleInput.items.every((line) => {
+      const target = latest.inventory.find((g) => g.id === line.garmentId);
+      if (!target) return false;
+      const requestedQty = Math.max(1, Math.round(Number(line.quantity) || 0));
+      return (target.sizes[line.size] ?? 0) >= requestedQty;
+    });
+    if (!canSell) {
+      showToast(lang === "bn" ? "পর্যাপ্ত স্টক নেই, বিক্রি হয়নি" : "Insufficient stock; sale not recorded");
+      return false;
+    }
+
+    setState((prev) => {
+      const invoiceNumber = `INV-${now.slice(0, 10).replace(/-/g, "")}-${String((prev.sales?.length || 0) + 1).padStart(4, "0")}`;
+      let inventory = prev.inventory;
+      const movements: any[] = [];
+      const soldItems: any[] = [];
+      // All-or-nothing: do not partially record a multi-item sale.
+      const allSatisfied = saleInput.items.every((line) => {
+        const target = inventory.find((g) => g.id === line.garmentId);
+        if (!target) return false;
+        const requestedQty = Math.max(1, Math.round(Number(line.quantity) || 0));
+        return (target.sizes[line.size] ?? 0) >= requestedQty;
+      });
+      if (!allSatisfied) return prev;
+
+      for (const line of saleInput.items) {
+        const target = inventory.find((g) => g.id === line.garmentId);
+        if (!target) return prev;
+        const requestedQty = Math.max(1, Math.round(Number(line.quantity) || 0));
+        const current = target.sizes[line.size] ?? 0;
+        const soldQty = Math.min(current, requestedQty);
+        if (soldQty !== requestedQty || soldQty <= 0) return prev;
+        const nextQty = current - soldQty;
+        inventory = inventory.map((g) =>
+          g.id === line.garmentId
+            ? { ...g, sizes: { ...g.sizes, [line.size]: nextQty }, updatedAt: now }
+            : g
+        );
+        const unitPrice = Math.max(0, Number(line.unitPrice) || 0);
+        soldItems.push({ ...line, quantity: soldQty, unitPrice, lineTotal: Number((soldQty * unitPrice).toFixed(2)) });
+        movements.push({
+          id: `mov-${Date.now()}-${line.sku}-${line.size}-${movements.length}`,
+          garmentId: line.garmentId,
+          sku: line.sku,
+          garmentName: line.garmentName,
+          size: line.size,
+          type: "Sale",
+          delta: -soldQty,
+          balanceAfter: nextQty,
+          note: `Sale ${invoiceNumber}${saleInput.note ? ` - ${saleInput.note}` : ""}`,
+          createdAt: now,
+        });
+      }
+      if (soldItems.length === 0 || soldItems.length !== saleInput.items.length) return prev;
+      const subtotal = Number(soldItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2));
+      const discountAmount = Math.max(0, Math.min(subtotal, Number(saleInput.discountAmount) || 0));
+      const total = Number((subtotal - discountAmount).toFixed(2));
+      const sale = { id: `sale-${Date.now()}`, invoiceNumber, createdAt: now, customerId: saleInput.customerId, customerName: saleInput.customerName, paymentMethod: saleInput.paymentMethod, status: "Completed" as const, items: soldItems, subtotal, discountAmount, total, note: saleInput.note };
+      return { ...prev, inventory, movements: [...movements.reverse(), ...prev.movements], sales: [sale, ...(prev.sales || [])] };
+    });
+    showToast(lang === "bn" ? "বিক্রয় সম্পন্ন হয়েছে" : "Sale recorded");
+    return true;
+  };
+
+  const handleReturnSale = (saleId: string) => {
+    const targetSale = (state.sales || []).find((s) => s.id === saleId);
+    if (!targetSale) return;
+    if (targetSale.status !== "Completed") {
+      showToast(lang === "bn" ? "এই বিক্রয় ইতোমধ্যে রিটার্ন/বাতিল হয়েছে" : "This sale is already returned/cancelled");
+      return;
+    }
+    setState((prev) => {
+      const sale = (prev.sales || []).find((s) => s.id === saleId);
+      if (!sale || sale.status !== "Completed") return prev;
+      const now = new Date().toISOString();
+      let inventory = prev.inventory;
+      const movements = [...prev.movements];
+      for (const line of sale.items) {
+        const target = inventory.find((g) => g.id === line.garmentId);
+        const qty = Math.max(0, Math.round(Number(line.quantity) || 0));
+        if (!target || qty <= 0) continue;
+        const current = target.sizes[line.size] ?? 0;
+        const nextQty = current + qty;
+        inventory = inventory.map((g) => g.id === line.garmentId ? { ...g, sizes: { ...g.sizes, [line.size]: nextQty }, updatedAt: now } : g);
+        movements.unshift({ id: `mov-${Date.now()}-ret-${line.sku}-${line.size}-${movements.length}`, garmentId: line.garmentId, sku: line.sku, garmentName: line.garmentName, size: line.size, type: "Return", delta: qty, balanceAfter: nextQty, note: `Return for ${sale.invoiceNumber}`, createdAt: now });
+      }
+      return { ...prev, inventory, movements, sales: (prev.sales || []).map((s) => s.id === saleId ? { ...s, status: "Returned" as const } : s) };
+    });
+    showToast(lang === "bn" ? "বিক্রয় রিটার্ন হয়েছে এবং স্টক ফেরত যোগ হয়েছে" : "Sale returned and stock restored");
+  };
+
+  const handleSaveCustomer = (input: { id?: string; name: string; phone: string; email?: string; address?: string; notes?: string }) => {
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const customers = prev.customers || [];
+      if (input.id) return { ...prev, customers: customers.map(c => c.id === input.id ? { ...c, ...input } as any : c) };
+      return { ...prev, customers: [{ id: `cust-${Date.now()}`, createdAt: now, name: input.name, phone: input.phone, email: input.email, address: input.address, notes: input.notes }, ...customers] };
+    });
+    showToast(lang === "bn" ? "গ্রাহক সংরক্ষিত" : "Customer saved");
+  };
+
+  const handleSaveOrder = (input: { customerId?: string; customerName: string; channel: "In-Store" | "Online"; status: any; items: any[]; total: number; note?: string }) => {
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const orderNumber = `ORD-${now.slice(0,10).replace(/-/g,"")}-${String((prev.orders?.length || 0) + 1).padStart(4,"0")}`;
+      const order = { id: `ord-${Date.now()}`, orderNumber, createdAt: now, ...input };
+      return { ...prev, orders: [order as any, ...(prev.orders || [])] };
+    });
+    showToast(lang === "bn" ? "অর্ডার সংরক্ষিত" : "Order saved");
+  };
+
+  const handleUpdateOrderStatus = (orderId: string, status: any) => {
+    setState((prev) => ({ ...prev, orders: (prev.orders || []).map(o => o.id === orderId ? { ...o, status } : o) }));
+  };
+
   // Assistant Action Execution (Confirmation Required)
   const handleApplyAgentAction = (messageId: string, action: ProposedAgentAction) => {
     if (action.applied || action.dismissed) return;
     const p = action.payload;
+    let applied = false;
 
     if (action.type === "adjust_stock") {
       const delta = Number(p.delta) || 0;
@@ -424,6 +646,7 @@ export default function App() {
         delta >= 0 ? "Restock" : "Sale",
         String(p.reason || "Applied via Offline Business Assistant")
       );
+      applied = true;
     } else if (action.type === "create_purchase_order") {
       const qty = Math.max(1, Math.round(Number(p.quantity) || 10));
       const unitCost = Math.max(0, Number(p.unitCost) || 0);
@@ -440,6 +663,7 @@ export default function App() {
         status: "Draft",
         notes: String(p.notes || "Drafted by Offline Business Assistant"),
       });
+      applied = true;
     } else if (action.type === "apply_payroll_bonus") {
       const empId = String(p.employeeId || "");
       const period = String(p.period || state.currentPeriod);
@@ -454,6 +678,9 @@ export default function App() {
           deductions: Math.max(0, existing.deductions + deductionDelta),
         });
         showToast(`${t.toasts.markedPayroll}: ${existing.employeeName}`);
+        applied = true;
+      } else {
+        showToast(lang === "bn" ? "বেতন রেকর্ড পাওয়া যায়নি; কোনো পরিবর্তন হয়নি।" : "Payroll record not found; no changes applied.");
       }
     } else if (action.type === "update_attendance") {
       const empId = String(p.employeeId || "");
@@ -461,8 +688,13 @@ export default function App() {
       if (empId) {
         handleUpdateAttendance(empId, status);
         showToast(`${t.employees.colTodayAtt}: ${String(p.employeeName || "")} (${status})`);
+        applied = true;
+      } else {
+        showToast(lang === "bn" ? "কর্মচারী পাওয়া যায়নি; কোনো পরিবর্তন হয়নি।" : "Employee not found; no changes applied.");
       }
     }
+
+    if (!applied) return;
 
     setMessages((prev) =>
       prev.map((m) =>
@@ -518,13 +750,11 @@ export default function App() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || "")) as ShopState;
-        if (Array.isArray(parsed.employees) && Array.isArray(parsed.inventory)) {
-          setState(parsed);
-          showToast(t.toasts.restoredBackup);
-        }
-      } catch {
+      const parsed = parseShopStateBackup(String(reader.result || ""));
+      if (parsed) {
+        setState(parsed);
+        showToast(t.toasts.restoredBackup);
+      } else {
         showToast(t.toasts.invalidBackup);
       }
     };
@@ -803,6 +1033,21 @@ export default function App() {
                 onReceivePO={handleReceivePO}
                 onDeletePO={handleDeletePO}
                 onSaveSupplier={handleSaveSupplier}
+              />
+            )}
+
+            {activeView === "sales" && (
+              <SalesView
+                currency={state.currency}
+                inventory={state.inventory}
+                customers={state.customers || []}
+                sales={state.sales || []}
+                orders={state.orders || []}
+                onRecordSale={handleRecordSale}
+                onReturnSale={handleReturnSale}
+                onSaveCustomer={handleSaveCustomer}
+                onSaveOrder={handleSaveOrder}
+                onUpdateOrderStatus={handleUpdateOrderStatus}
               />
             )}
 
@@ -1137,8 +1382,8 @@ function ShopSettingsModal({
                 onChange={(e) => setCurrency(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
               >
-                <option value="USD">USD ($)</option>
                 <option value="BDT">BDT (৳)</option>
+                <option value="USD">USD ($)</option>
                 <option value="INR">INR (₹)</option>
                 <option value="EUR">EUR (€)</option>
                 <option value="GBP">GBP (£)</option>

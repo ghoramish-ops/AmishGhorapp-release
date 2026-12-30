@@ -22,7 +22,7 @@ interface EmployeesViewProps {
   showAddModal: boolean;
   onCloseAddModal: () => void;
   onOpenAddModal: () => void;
-  onSaveEmployee: (emp: Employee, isNew: boolean) => void;
+  onSaveEmployee: (emp: Employee, isNew: boolean) => boolean | void;
   onDeleteEmployee: (id: string) => void;
   onUpdateAttendance: (id: string, status: AttendanceStatus) => void;
   onMarkAllPresent: () => void;
@@ -55,6 +55,7 @@ export function EmployeesView({
   const [subTab, setSubTab] = useState<"directory" | "attendance">("directory");
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState<"All" | Department>("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | EmploymentStatus>("All");
   const [editing, setEditing] = useState<Employee | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Employee | null>(null);
 
@@ -62,49 +63,105 @@ export function EmployeesView({
     const q = search.trim().toLowerCase();
     return employees.filter((e) => {
       if (deptFilter !== "All" && e.department !== deptFilter) return false;
+      if (statusFilter !== "All" && e.status !== statusFilter) return false;
       if (q) {
-        const hay = `${e.code} ${e.name} ${e.role} ${e.department} ${e.email}`.toLowerCase();
+        const hay = `${e.code} ${e.name} ${e.role} ${e.department} ${e.email} ${e.phone} ${e.joinDate}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [employees, search, deptFilter]);
+  }, [employees, search, deptFilter, statusFilter]);
+
+  const summary = useMemo(() => {
+    const total = employees.length;
+    const active = employees.filter((e) => e.status === "Active").length;
+    const onLeave = employees.filter((e) => e.status === "On Leave").length;
+    const inactive = employees.filter((e) => e.status === "Inactive").length;
+    const present = employees.filter((e) => e.attendanceToday === "Present").length;
+    const halfDay = employees.filter((e) => e.attendanceToday === "Half Day").length;
+    const absent = employees.filter((e) => e.attendanceToday === "Absent").length;
+    const leaveToday = employees.filter((e) => e.attendanceToday === "Leave").length;
+    return { total, active, onLeave, inactive, present, halfDay, absent, leaveToday };
+  }, [employees]);
+
+  const getLeaveBalance = (emp: Employee): string => {
+    const rec = emp as unknown as Record<string, unknown>;
+    const balance =
+      rec.leaveBalanceDays ?? rec.leaveBalance ?? rec.leaveRemaining ?? rec.annualLeaveBalance;
+    const taken = rec.leaveTakenDays ?? rec.leaveTaken ?? rec.leaveUsed;
+    const allowance = rec.annualLeave ?? rec.leaveAllowance;
+    if (balance !== undefined && balance !== null && balance !== "") return String(balance);
+    if (taken !== undefined && allowance !== undefined) {
+      const nAllowance = Number(allowance);
+      const nTaken = Number(taken);
+      if (Number.isFinite(nAllowance) && Number.isFinite(nTaken)) return String(Math.max(0, nAllowance - nTaken));
+    }
+    return "—";
+  };
+
+  const hasLeaveFields = useMemo(
+    () =>
+      employees.some((e) => {
+        const rec = e as unknown as Record<string, unknown>;
+        return (
+          rec.leaveBalanceDays !== undefined ||
+          rec.leaveTakenDays !== undefined ||
+          rec.leaveBalance !== undefined ||
+          rec.leaveRemaining !== undefined ||
+          rec.annualLeaveBalance !== undefined ||
+          rec.leaveTaken !== undefined ||
+          rec.leaveUsed !== undefined ||
+          rec.annualLeave !== undefined ||
+          rec.leaveAllowance !== undefined
+        );
+      }),
+    [employees]
+  );
 
   const handleExport = () => {
+    const headers = [
+      "Code",
+      "Name",
+      "Role",
+      "Department",
+      "Pay Type",
+      "Base Rate",
+      "Commission %",
+      "Status",
+      "Join Date",
+      "Attendance Today",
+      "Days Worked",
+      "Hours Worked",
+      "Monthly Sales",
+      "Email",
+      "Phone",
+    ];
+    if (hasLeaveFields) headers.push("Leave Balance");
+
     exportToCsv(
       "amishghor-employees.csv",
-      [
-        "Code",
-        "Name",
-        "Role",
-        "Department",
-        "Pay Type",
-        "Base Rate",
-        "Commission %",
-        "Status",
-        "Attendance Today",
-        "Days Worked",
-        "Hours Worked",
-        "Monthly Sales",
-        "Email",
-        "Phone",
-      ],
-      filtered.map((e) => [
-        e.code,
-        e.name,
-        e.role,
-        e.department,
-        e.payType,
-        e.baseRate,
-        e.commissionRate,
-        e.status,
-        e.attendanceToday,
-        e.daysWorkedMonth,
-        e.hoursWorkedMonth,
-        e.monthlySales,
-        e.email,
-        e.phone,
-      ])
+      headers,
+      filtered.map((e) => {
+        const row: Array<string | number> = [
+          e.code,
+          e.name,
+          e.role,
+          e.department,
+          e.payType,
+          e.baseRate,
+          e.commissionRate,
+          e.status,
+          e.joinDate,
+          e.attendanceToday,
+          e.daysWorkedMonth,
+          e.hoursWorkedMonth,
+          e.monthlySales,
+          e.email,
+          e.phone,
+        ];
+        if (hasLeaveFields) row.push(getLeaveBalance(e));
+        return row;
+      })
     );
   };
 
@@ -126,6 +183,38 @@ export function EmployeesView({
 
   return (
     <div className="space-y-5">
+      {/* Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{lang === "bn" ? "মোট কর্মচারী" : "Total Employees"}</div>
+          <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums">{summary.total}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {lang === "bn" ? "সক্রিয়" : "Active"}: {summary.active} · {lang === "bn" ? "নিষ্ক্রিয়" : "Inactive"}: {summary.inactive}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{lang === "bn" ? "আজ উপস্থিত" : "Present Today"}</div>
+          <div className="mt-1 text-lg font-semibold text-emerald-700 tabular-nums">{summary.present}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {lang === "bn" ? "অর্ধদিবস" : "Half day"}: {summary.halfDay}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{lang === "bn" ? "আজ অনুপস্থিত/ছুটি" : "Away / On Leave Today"}</div>
+          <div className="mt-1 text-lg font-semibold text-amber-700 tabular-nums">{summary.absent + summary.leaveToday}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {lang === "bn" ? "অনুপস্থিত" : "Absent"}: {summary.absent} · {lang === "bn" ? "ছুটি" : "Leave"}: {summary.leaveToday}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-xs text-slate-500">{lang === "bn" ? "ফিল্টার ফলাফল" : "Filtered Results"}</div>
+          <div className="mt-1 text-lg font-semibold text-[#1E3A5F] tabular-nums">{filtered.length}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {lang === "bn" ? "স্ট্যাটাস ছুটি" : "On leave status"}: {summary.onLeave}
+          </div>
+        </div>
+      </div>
+
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
@@ -185,27 +274,51 @@ export function EmployeesView({
         </div>
       </div>
 
-      {/* Department Filter Row */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3">
-        {DEPARTMENTS.map((dept) => {
-          const active = deptFilter === dept;
-          const label =
-            dept === "All" ? t.employees.allDepts : translateDepartment(dept, lang);
-          return (
-            <button
-              key={dept}
-              type="button"
-              onClick={() => setDeptFilter(dept)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? "bg-[#1E3A5F] text-white"
-                  : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
+      {/* Filters */}
+      <div className="space-y-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-slate-500 mr-1">{lang === "bn" ? "বিভাগ:" : "Dept:"}</span>
+          {DEPARTMENTS.map((dept) => {
+            const active = deptFilter === dept;
+            const label =
+              dept === "All" ? t.employees.allDepts : translateDepartment(dept, lang);
+            return (
+              <button
+                key={dept}
+                type="button"
+                onClick={() => setDeptFilter(dept)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? "bg-[#1E3A5F] text-white"
+                    : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-slate-500 mr-1">{lang === "bn" ? "স্ট্যাটাস:" : "Status:"}</span>
+          {(["All", "Active", "On Leave", "Inactive"] as const).map((st) => {
+            const active = statusFilter === st;
+            const label = st === "All" ? t.payroll.allStatuses : translateEmpStatus(st, lang);
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? "bg-slate-800 text-white"
+                    : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Main Content Table */}
@@ -247,18 +360,24 @@ export function EmployeesView({
                           <div className="text-xs text-slate-500">
                             <span className="font-mono">{emp.code}</span> · {emp.role}
                           </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {lang === "bn" ? "যোগদান" : "Joined"}: {emp.joinDate || "—"}
+                            {emp.phone ? ` · ${emp.phone}` : ""}
+                          </div>
                         </div>
                       </div>
                     </td>
                     <td className="px-3 py-3.5 text-slate-700 whitespace-nowrap">
-                      {translateDepartment(emp.department, lang)}
+                      <div>{translateDepartment(emp.department, lang)}</div>
+                      <div className="text-[11px] text-slate-400">{emp.role}</div>
                     </td>
-                    <td
-                      className={`px-3 py-3.5 text-xs font-medium whitespace-nowrap ${statusColor(
-                        emp.status
-                      )}`}
-                    >
-                      {translateEmpStatus(emp.status, lang)}
+                    <td className="px-3 py-3.5 whitespace-nowrap">
+                      <div className={`text-xs font-medium ${statusColor(emp.status)}`}>
+                        {translateEmpStatus(emp.status, lang)}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {lang === "bn" ? "আজ" : "Today"}: {translateAttendance(emp.attendanceToday, lang)}
+                      </div>
                     </td>
                     <td className="px-3 py-3.5 text-right font-mono tabular-nums whitespace-nowrap">
                       <div className="text-slate-900">
@@ -305,98 +424,119 @@ export function EmployeesView({
             </table>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
-                  <th className="text-left px-5 py-3.5">{t.employees.colEmployee}</th>
-                  <th className="text-left px-3 py-3.5">{t.employees.colTodayAtt}</th>
-                  <th className="text-right px-3 py-3.5">{t.employees.colDaysMtd}</th>
-                  <th className="text-right px-3 py-3.5">{t.employees.colHoursMtd}</th>
-                  <th className="text-right px-5 py-3.5">{t.employees.colSalesAttr}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <div className="font-medium text-slate-900">{emp.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {emp.role} · {emp.payType === "hourly" ? t.employees.hourly : t.employees.salaried}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3.5">
-                      <div className="inline-flex items-center gap-1 flex-wrap">
-                        {ATTENDANCE_OPTIONS.map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => onUpdateAttendance(emp.id, opt)}
-                            className={`px-2.5 py-1.5 text-xs border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${attButtonClass(
-                              emp.attendanceToday,
-                              opt
-                            )}`}
-                          >
-                            {translateAttendance(opt, lang)}
-                          </button>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        max={31}
-                        value={emp.daysWorkedMonth}
-                        onChange={(e) =>
-                          onUpdateWorkStats(
-                            emp.id,
-                            Math.max(0, Number(e.target.value) || 0),
-                            emp.hoursWorkedMonth,
-                            emp.monthlySales
-                          )
-                        }
-                        className="w-16 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
-                      />
-                    </td>
-                    <td className="px-3 py-3.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        max={320}
-                        value={emp.hoursWorkedMonth}
-                        onChange={(e) =>
-                          onUpdateWorkStats(
-                            emp.id,
-                            emp.daysWorkedMonth,
-                            Math.max(0, Number(e.target.value) || 0),
-                            emp.monthlySales
-                          )
-                        }
-                        className="w-20 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
-                      />
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        step={100}
-                        value={emp.monthlySales}
-                        onChange={(e) =>
-                          onUpdateWorkStats(
-                            emp.id,
-                            emp.daysWorkedMonth,
-                            emp.hoursWorkedMonth,
-                            Math.max(0, Number(e.target.value) || 0)
-                          )
-                        }
-                        className="w-28 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
-                      />
-                    </td>
+          <div>
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/40 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+              <span className="font-medium text-slate-700">{lang === "bn" ? "আজকের উপস্থিতি সারাংশ:" : "Today's attendance summary:"}</span>
+              <span>{lang === "bn" ? "উপস্থিত" : "Present"}: <span className="font-semibold text-emerald-700 tabular-nums">{summary.present}</span></span>
+              <span>{lang === "bn" ? "অর্ধদিবস" : "Half Day"}: <span className="font-semibold text-amber-700 tabular-nums">{summary.halfDay}</span></span>
+              <span>{lang === "bn" ? "অনুপস্থিত" : "Absent"}: <span className="font-semibold text-red-700 tabular-nums">{summary.absent}</span></span>
+              <span>{lang === "bn" ? "ছুটি" : "Leave"}: <span className="font-semibold text-slate-800 tabular-nums">{summary.leaveToday}</span></span>
+              <span className="text-slate-400">|</span>
+              <span>{lang === "bn" ? "নোট: ছুটির ব্যালেন্স ফিল্ড থাকলে দেখানো হবে; নেই হলে “—”।" : "Note: Leave balance is shown when available on employee records; otherwise “—”."}</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
+                    <th className="text-left px-5 py-3.5">{t.employees.colEmployee}</th>
+                    <th className="text-left px-3 py-3.5">{t.employees.colTodayAtt}</th>
+                    <th className="text-right px-3 py-3.5">{lang === "bn" ? "ছুটির ব্যালেন্স" : "Leave Balance"}</th>
+                    <th className="text-right px-3 py-3.5">{t.employees.colDaysMtd}</th>
+                    <th className="text-right px-3 py-3.5">{t.employees.colHoursMtd}</th>
+                    <th className="text-right px-5 py-3.5">{t.employees.colSalesAttr}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((emp) => (
+                    <tr key={emp.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-5 py-3.5">
+                        <div className="font-medium text-slate-900">{emp.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {emp.role} · {emp.payType === "hourly" ? t.employees.hourly : t.employees.salaried}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {translateEmpStatus(emp.status, lang)} · {lang === "bn" ? "যোগদান" : "Joined"} {emp.joinDate || "—"}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5">
+                        <div className="inline-flex items-center gap-1 flex-wrap">
+                          {ATTENDANCE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => onUpdateAttendance(emp.id, opt)}
+                              className={`px-2.5 py-1.5 text-xs border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${attButtonClass(
+                                emp.attendanceToday,
+                                opt
+                              )}`}
+                            >
+                              {translateAttendance(opt, lang)}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <div className="text-xs font-mono tabular-nums text-slate-800">{getLeaveBalance(emp)}</div>
+                        {!hasLeaveFields && (
+                          <div className="text-[10px] text-slate-400">{lang === "bn" ? "ফিল্ড নেই" : "No field"}</div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          max={31}
+                          value={emp.daysWorkedMonth}
+                          onChange={(e) =>
+                            onUpdateWorkStats(
+                              emp.id,
+                              Math.min(31, Math.max(0, Number(e.target.value) || 0)),
+                              emp.hoursWorkedMonth,
+                              emp.monthlySales
+                            )
+                          }
+                          className="w-16 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
+                        />
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          max={320}
+                          value={emp.hoursWorkedMonth}
+                          onChange={(e) =>
+                            onUpdateWorkStats(
+                              emp.id,
+                              emp.daysWorkedMonth,
+                              Math.min(320, Math.max(0, Number(e.target.value) || 0)),
+                              emp.monthlySales
+                            )
+                          }
+                          className="w-20 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
+                        />
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step={100}
+                          value={emp.monthlySales}
+                          onChange={(e) =>
+                            onUpdateWorkStats(
+                              emp.id,
+                              emp.daysWorkedMonth,
+                              emp.hoursWorkedMonth,
+                              Math.max(0, Number(e.target.value) || 0)
+                            )
+                          }
+                          className="w-28 text-right px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:border-[#1E3A5F]"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
@@ -405,13 +545,21 @@ export function EmployeesView({
       {(showAddModal || editing) && (
         <EmployeeModal
           initial={editing}
-          nextCode={`EMP-${101 + employees.length}`}
+          nextCode={(() => {
+            const maxNum = employees.reduce((max, e) => {
+              const match = String(e.code || "").match(/(\d+)/);
+              const n = match ? Number(match[1]) : NaN;
+              return Number.isFinite(n) ? Math.max(max, n) : max;
+            }, 100);
+            return `EMP-${maxNum + 1}`;
+          })()}
           onClose={() => {
             setEditing(null);
             onCloseAddModal();
           }}
           onSubmit={(emp, isNew) => {
-            onSaveEmployee(emp, isNew);
+            const saved = onSaveEmployee(emp, isNew);
+            if (saved === false) return;
             setEditing(null);
             onCloseAddModal();
           }}
@@ -484,6 +632,15 @@ function EmployeeModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    let attendanceToday = initial?.attendanceToday || (status === "On Leave" ? "Leave" : "Present");
+    if (status === "On Leave") {
+      attendanceToday = "Leave";
+    } else if (status === "Inactive") {
+      if (attendanceToday === "Present" || attendanceToday === "Half Day") {
+        attendanceToday = "Absent";
+      }
+    }
+
     const emp: Employee = {
       id: initial?.id || `emp-${Date.now()}`,
       code: code.trim() || nextCode,
@@ -492,12 +649,12 @@ function EmployeeModal({
       department,
       payType,
       baseRate: Math.max(0, Number(baseRate) || 0),
-      commissionRate: Math.max(0, Number(commissionRate) || 0),
+      commissionRate: Math.min(50, Math.max(0, Number(commissionRate) || 0)),
       phone: phone.trim(),
       email: email.trim(),
       joinDate,
       status,
-      attendanceToday: initial?.attendanceToday || (status === "On Leave" ? "Leave" : "Present"),
+      attendanceToday,
       daysWorkedMonth: initial?.daysWorkedMonth ?? 22,
       hoursWorkedMonth: initial?.hoursWorkedMonth ?? 176,
       monthlySales: initial?.monthlySales ?? 0,
@@ -526,10 +683,11 @@ function EmployeeModal({
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="employee-full-name" className="block text-xs font-medium text-slate-600 mb-1">
                 {t.employees.fullName}
               </label>
               <input
+                id="employee-full-name"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}

@@ -27,6 +27,7 @@ import {
 import {
   exportToCsv,
   formatCurrency,
+  formatDateTime,
   getGarmentTotalUnits,
   getMarginPercent,
   getZeroStockSizes,
@@ -54,7 +55,7 @@ interface InventoryViewProps {
     note: string
   ) => void;
   onCreatePO: (po: Omit<PurchaseOrder, "id" | "poNumber" | "createdAt">) => void;
-  onReceivePO: (poId: string) => void;
+  onReceivePO: (poId: string, qty?: number) => void;
   onDeletePO: (poId: string) => void;
   onSaveSupplier: (supplier: Supplier) => void;
 }
@@ -105,6 +106,10 @@ export function InventoryView({
   const [confirmDeletePO, setConfirmDeletePO] = useState<PurchaseOrder | null>(null);
   const [showPOModal, setShowPOModal] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [movementQuery, setMovementQuery] = useState("");
+  const [movementTypeFilter, setMovementTypeFilter] = useState<"All" | StockMovementType>("All");
+  const [poStatusFilter, setPoStatusFilter] = useState<"All" | "Draft" | "Ordered" | "Partially Received" | "Received">("All");
+  const [receiveQtyByPo, setReceiveQtyByPo] = useState<Record<string, string>>({});
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -112,12 +117,76 @@ export function InventoryView({
       if (categoryFilter !== "All" && g.category !== categoryFilter) return false;
       if (lowStockOnly && !isLowStockGarment(g) && getZeroStockSizes(g).length === 0) return false;
       if (q) {
-        const hay = `${g.sku} ${g.name} ${g.fabric} ${g.color} ${g.subType} ${g.rackLocation}`.toLowerCase();
+        const hay = `${g.sku} ${g.name} ${g.fabric} ${g.color} ${g.subType} ${g.rackLocation} ${g.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [inventory, search, categoryFilter, lowStockOnly]);
+
+  const inventoryStats = useMemo(() => {
+    const totalSkus = inventory.length;
+    const totalUnits = inventory.reduce((sum, g) => sum + getGarmentTotalUnits(g), 0);
+    const costValue = inventory.reduce((sum, g) => sum + getGarmentTotalUnits(g) * g.costPrice, 0);
+    const retailValue = inventory.reduce((sum, g) => sum + getGarmentTotalUnits(g) * g.retailPrice, 0);
+    const lowStockCount = inventory.filter((g) => isLowStockGarment(g) || getZeroStockSizes(g).length > 0).length;
+    const outOfSizeCount = inventory.filter((g) => getZeroStockSizes(g).length > 0).length;
+    return { totalSkus, totalUnits, costValue, retailValue, lowStockCount, outOfSizeCount };
+  }, [inventory]);
+
+  const filteredMovements = useMemo(() => {
+    const q = movementQuery.trim().toLowerCase();
+    return movements.filter((m) => {
+      if (movementTypeFilter !== "All" && m.type !== movementTypeFilter) return false;
+      if (q) {
+        const hay = `${m.sku} ${m.garmentName} ${m.size} ${m.type} ${m.note}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [movements, movementQuery, movementTypeFilter]);
+
+  const filteredPurchaseOrders = useMemo(() => {
+    return purchaseOrders.filter((po) => (poStatusFilter === "All" ? true : po.status === poStatusFilter));
+  }, [purchaseOrders, poStatusFilter]);
+
+  const poSummary = useMemo(() => {
+    const ordered = purchaseOrders.filter((p) => p.status === "Ordered");
+    const partial = purchaseOrders.filter((p) => p.status === "Partially Received");
+    const received = purchaseOrders.filter((p) => p.status === "Received");
+    const draft = purchaseOrders.filter((p) => p.status === "Draft");
+    const sum = (rows: PurchaseOrder[]) => rows.reduce((acc, p) => acc + (Number(p.totalCost) || 0), 0);
+    const receivedValueActual = purchaseOrders.reduce((acc, p) => acc + ((Number(p.receivedQuantity) || 0) * (Number(p.unitCost) || 0)), 0);
+    const outstandingValue = purchaseOrders.reduce((acc, p) => {
+      const remaining = Math.max(0, (Number(p.quantity) || 0) - (Number(p.receivedQuantity) || 0));
+      return acc + (remaining * (Number(p.unitCost) || 0));
+    }, 0);
+    return {
+      orderedCount: ordered.length + partial.length,
+      receivedCount: received.length,
+      draftCount: draft.length,
+      orderedValue: outstandingValue,
+      receivedValue: receivedValueActual,
+      draftValue: sum(draft),
+      partialCount: partial.length,
+    };
+  }, [purchaseOrders]);
+
+  const supplierTotals = useMemo(() => {
+    const map = new Map<string, { ordered: number; received: number; draft: number; count: number }>();
+    for (const po of purchaseOrders) {
+      const entry = map.get(po.supplierId) || { ordered: 0, received: 0, draft: 0, count: 0 };
+      entry.count += 1;
+      const receivedQty = Math.max(0, Math.min(Number(po.quantity) || 0, Number(po.receivedQuantity) || 0));
+      const remainingQty = Math.max(0, (Number(po.quantity) || 0) - receivedQty);
+      const unitCost = Number(po.unitCost) || 0;
+      entry.received += receivedQty * unitCost;
+      if (po.status === "Draft") entry.draft += remainingQty * unitCost;
+      else entry.ordered += remainingQty * unitCost;
+      map.set(po.supplierId, entry);
+    }
+    return map;
+  }, [purchaseOrders]);
 
   const handleExport = () => {
     exportToCsv(
@@ -163,7 +232,7 @@ export function InventoryView({
     <div className="space-y-5">
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+        <div className="flex max-w-full overflow-x-auto items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
           <button
             type="button"
             onClick={() => setSubTab("catalog")}
@@ -259,6 +328,34 @@ export function InventoryView({
       {/* Catalog Sub-Tab */}
       {subTab === "catalog" && (
         <>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">SKU variants</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{inventoryStats.totalSkus}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Colour/size variants tracked separately</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Units on hand</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{inventoryStats.totalUnits}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Across all size matrices</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Cost valuation</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(inventoryStats.costValue, currency)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Units × cost (recorded)</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Retail valuation</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(inventoryStats.retailValue, currency)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Units × selling price</div>
+            </div>
+            <div className={`bg-white border rounded-xl p-4 ${inventoryStats.lowStockCount > 0 ? "border-amber-200" : "border-slate-200"}`}>
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Low / out-of-size</div>
+              <div className={`mt-1 text-lg font-semibold font-mono tabular-nums ${inventoryStats.lowStockCount > 0 ? "text-amber-700" : "text-slate-900"}`}>{inventoryStats.lowStockCount}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{inventoryStats.outOfSizeCount} SKU(s) have zero-size rows</div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3">
             {CATEGORIES.map((cat) => (
               <button
@@ -295,7 +392,7 @@ export function InventoryView({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
                       <th className="text-left px-5 py-3.5">{t.inventory.colGarmentSpec}</th>
-                      <th className="text-left px-3 py-3.5">{t.inventory.colSizeMatrix}</th>
+                      <th className="text-left px-3 py-3.5">{t.inventory.colSizeMatrix} <span className="font-normal text-slate-400">(per size)</span></th>
                       <th className="text-right px-3 py-3.5">{t.inventory.colUnits}</th>
                       <th className="text-right px-3 py-3.5">{t.inventory.colCostRetail}</th>
                       <th className="text-right px-3 py-3.5">{t.inventory.colMargin}</th>
@@ -313,12 +410,17 @@ export function InventoryView({
                             <div className="font-medium text-slate-900">{item.name}</div>
                             <div className="text-xs text-slate-500 mt-0.5">
                               <span className="font-mono">{item.sku}</span> ·{" "}
-                              {translateCategory(item.category, lang)} · {item.color} ·{" "}
+                              {translateCategory(item.category, lang)} · <span className="text-slate-700">{item.color}</span> ·{" "}
                               {t.overview.rack} {item.rackLocation}
                             </div>
                             <div className="text-xs text-slate-400 mt-0.5">
-                              {item.fabric} · {item.season}
+                              {item.fabric} · {item.season} · {item.subType}
                             </div>
+                            {getZeroStockSizes(item).length > 0 && (
+                              <div className="text-[11px] text-red-700 mt-1">
+                                Out of stock sizes: {getZeroStockSizes(item).join(", ")}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-3.5">
                             <div className="flex flex-wrap gap-1.5 font-mono text-xs tabular-nums">
@@ -432,9 +534,36 @@ export function InventoryView({
       {/* Stock Movements Sub-Tab */}
       {subTab === "movements" && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          {movements.length === 0 ? (
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-end justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">{t.inventory.tabMovements}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Recorded stock adjustments and movement history (per SKU/size).</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={movementQuery}
+                onChange={(e) => setMovementQuery(e.target.value)}
+                placeholder="Search SKU, garment, note..."
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg w-56 focus:outline-none focus:border-[#1E3A5F]"
+              />
+              <select
+                value={movementTypeFilter}
+                onChange={(e) => setMovementTypeFilter(e.target.value as "All" | StockMovementType)}
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+              >
+                <option value="All">All types</option>
+                <option value="Restock">{translateMovementType("Restock", lang)}</option>
+                <option value="Sale">{translateMovementType("Sale", lang)}</option>
+                <option value="Damaged">{translateMovementType("Damaged", lang)}</option>
+                <option value="Return">{translateMovementType("Return", lang)}</option>
+                <option value="Adjustment">{translateMovementType("Adjustment", lang)}</option>
+              </select>
+            </div>
+          </div>
+          {filteredMovements.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
-              {t.inventory.emptyMovements}
+              {movements.length === 0 ? t.inventory.emptyMovements : "No movements match the current filter."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -451,12 +580,13 @@ export function InventoryView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {movements.map((m) => (
+                  {filteredMovements.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3 text-xs font-mono text-slate-500 whitespace-nowrap">
-                        {new Date(m.createdAt).toLocaleDateString("en-US", {
+                        {formatDateTime(m.createdAt, "en-GB", {
                           month: "short",
                           day: "numeric",
+                          year: "numeric",
                         })}
                       </td>
                       <td className="px-3 py-3">
@@ -490,14 +620,48 @@ export function InventoryView({
       {/* Suppliers & POs Sub-Tab */}
       {subTab === "orders" && (
         <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200">
-              <h3 className="text-base font-semibold text-slate-900">{t.inventory.poTitle}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">{t.inventory.poSubtitle}</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Ordered (recorded)</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(poSummary.orderedValue, currency)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.orderedCount} PO(s) awaiting receipt</div>
             </div>
-            {purchaseOrders.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Received (recorded)</div>
+              <div className="mt-1 text-lg font-semibold text-emerald-700 font-mono tabular-nums">{formatCurrency(poSummary.receivedValue, currency)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.receivedCount} PO(s) received into stock</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Draft PO value</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums">{formatCurrency(poSummary.draftValue, currency)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{poSummary.draftCount} draft PO(s) (no stock impact)</div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-end justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">{t.inventory.poTitle}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{t.inventory.poSubtitle} "Receive" records the remaining quantity for that PO and updates stock/movement history.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-slate-500">Status</label>
+                <select
+                  value={poStatusFilter}
+                  onChange={(e) => setPoStatusFilter(e.target.value as "All" | "Draft" | "Ordered" | "Partially Received" | "Received")}
+                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
+                >
+                  <option value="All">All</option>
+                  <option value="Draft">Draft</option>
+                  <option value="Ordered">Ordered</option>
+                  <option value="Partially Received">Partially Received</option>
+                  <option value="Received">Received</option>
+                </select>
+              </div>
+            </div>
+            {filteredPurchaseOrders.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500">
-                {t.inventory.emptyPOs}
+                {purchaseOrders.length === 0 ? t.inventory.emptyPOs : "No purchase orders match this filter."}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -514,22 +678,25 @@ export function InventoryView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {purchaseOrders.map((po) => (
+                    {filteredPurchaseOrders.map((po) => (
                       <tr key={po.id} className="hover:bg-slate-50/70">
                         <td className="px-5 py-3 font-mono text-xs font-medium text-slate-900 whitespace-nowrap">
-                          {po.poNumber}
+                          <div>{po.poNumber}</div>
+                          <div className="text-[11px] text-slate-400 font-normal">{formatDateTime(po.createdAt, "en-GB", { month: "short", day: "numeric", year: "numeric" })}</div>
                         </td>
                         <td className="px-3 py-3">
                           <div className="font-medium text-slate-900">{po.garmentName}</div>
                           <div className="text-xs text-slate-500 font-mono">
                             {po.sku} · {t.inventory.sizeLabel} {po.size}
                           </div>
+                          {po.notes && <div className="text-[11px] text-slate-400 mt-0.5">{po.notes}</div>}
                         </td>
                         <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
                           {po.supplierName}
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-800">
-                          {po.quantity}
+                          <div>{po.receivedQuantity ?? 0}/{po.quantity}</div>
+                          <div className="text-[11px] text-slate-400">{Math.max(0, po.quantity - (po.receivedQuantity ?? 0))} left</div>
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                           {formatCurrency(po.totalCost, currency)}
@@ -546,18 +713,53 @@ export function InventoryView({
                           >
                             {translatePOStatus(po.status, lang)}
                           </span>
+                          {po.receivedAt && (
+                            <div className="text-[11px] font-normal text-slate-400 mt-0.5">
+                              {formatDateTime(po.receivedAt, "en-GB", { month: "short", day: "numeric" })}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                          {(() => {
+                            const received = po.receivedQuantity ?? 0;
+                            const outstanding = Math.max(0, po.quantity - received);
+                            const raw = receiveQtyByPo[po.id] ?? String(outstanding);
+                            const parsed = Math.round(Number(raw));
+                            const qtyValid = Number.isFinite(parsed) && parsed > 0 && parsed <= outstanding;
+                            return (
+                          <div className="inline-flex items-center gap-1.5 justify-end">
                             {po.status !== "Received" && (
-                              <button
-                                type="button"
-                                onClick={() => onReceivePO(po.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                {t.inventory.receiveBtn}
-                              </button>
+                              <>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={outstanding}
+                                  value={raw}
+                                  onChange={(e) => setReceiveQtyByPo((prev) => ({ ...prev, [po.id]: e.target.value }))}
+                                  disabled={outstanding <= 0}
+                                  aria-label={`Receive quantity for ${po.poNumber}`}
+                                  className="w-20 px-2 py-1.5 text-xs font-mono border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-400"
+                                  title={`Outstanding: ${outstanding}`}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={outstanding <= 0 || !qtyValid}
+                                  onClick={() => {
+                                    if (!qtyValid) return;
+                                    onReceivePO(po.id, parsed);
+                                    setReceiveQtyByPo((prev) => {
+                                      const next = { ...prev };
+                                      delete next[po.id];
+                                      return next;
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                  title="Receives entered quantity and updates stock/movement history."
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  {t.inventory.receiveBtn}
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
@@ -568,6 +770,8 @@ export function InventoryView({
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}
@@ -577,25 +781,47 @@ export function InventoryView({
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {suppliers.map((sup) => (
-              <div key={sup.id} className="bg-white border border-slate-200 rounded-xl p-5">
-                <div className="text-base font-semibold text-slate-900">{sup.name}</div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {sup.city} · {t.inventory.leadTime} {sup.leadTimeDays} {t.inventory.days}
-                </div>
-                <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-                  <div>
-                    {t.inventory.contact}: {sup.contact}
-                  </div>
-                  <div>{sup.email}</div>
-                  <div>{sup.phone}</div>
-                  <div className="pt-1 text-slate-500">
-                    {sup.categories.map((c) => translateCategory(c, lang)).join(" · ")}
-                  </div>
-                </div>
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Suppliers</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">PO totals below are derived from recorded purchase orders only (no payment ledger/balance tracking in shared model).</p>
               </div>
-            ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {suppliers.map((sup) => {
+                const totals = supplierTotals.get(sup.id) || { ordered: 0, received: 0, draft: 0, count: 0 };
+                return (
+                  <div key={sup.id} className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-base font-semibold text-slate-900">{sup.name}</div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {sup.city} · {t.inventory.leadTime} {sup.leadTimeDays} {t.inventory.days}
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                      <div>
+                        {t.inventory.contact}: {sup.contact}
+                      </div>
+                      <div>{sup.email}</div>
+                      <div>{sup.phone}</div>
+                      <div className="pt-1 text-slate-500">
+                        {sup.categories.map((c) => translateCategory(c, lang)).join(" · ")}
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="bg-slate-50 rounded-md px-2.5 py-2">
+                        <div className="text-slate-500">Ordered (POs)</div>
+                        <div className="font-mono tabular-nums text-slate-900 mt-0.5">{formatCurrency(totals.ordered, currency)}</div>
+                      </div>
+                      <div className="bg-emerald-50 rounded-md px-2.5 py-2">
+                        <div className="text-emerald-700">Received (POs)</div>
+                        <div className="font-mono tabular-nums text-emerald-800 mt-0.5">{formatCurrency(totals.received, currency)}</div>
+                      </div>
+                      <div className="col-span-2 text-slate-500">Recorded POs: <span className="font-mono text-slate-700">{totals.count}</span> · Draft: <span className="font-mono text-slate-700">{formatCurrency(totals.draft, currency)}</span></div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -866,7 +1092,7 @@ function GarmentModal({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                {t.inventory.colorway}
+                {t.inventory.colorway} (variant)
               </label>
               <input
                 value={color}
@@ -880,7 +1106,7 @@ function GarmentModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                {t.inventory.fabric}
+                {t.inventory.fabric} / Material
               </label>
               <input
                 value={fabric}
@@ -1040,19 +1266,21 @@ function AdjustStockModal({
 }) {
   const { lang, t } = useI18n();
   const sizeKeys = Object.keys(item.sizes);
-  const [size, setSize] = useState(sizeKeys[0] || "Free");
+  const [size, setSize] = useState(sizeKeys[0] || "");
   const [type, setType] = useState<StockMovementType>("Restock");
   const [qty, setQty] = useState("5");
   const [note, setNote] = useState("");
 
   const isOutgoing = type === "Sale" || type === "Damaged";
-  const currentQty = item.sizes[size] ?? 0;
+  const safeSize = sizeKeys.includes(size) ? size : (sizeKeys[0] || "");
+  const currentQty = safeSize ? (item.sizes[safeSize] ?? 0) : 0;
+  const numericQty = Math.max(1, Math.round(Number(qty) || 0));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numeric = Math.max(1, Math.round(Number(qty) || 0));
-    const delta = isOutgoing ? -numeric : numeric;
-    onSubmit(size, delta, type, note.trim() || `${type} adjustment`);
+    if (!safeSize) return;
+    const delta = isOutgoing ? -numericQty : numericQty;
+    onSubmit(safeSize, delta, type, note.trim() || `${type} adjustment`);
   };
 
   return (
@@ -1082,7 +1310,7 @@ function AdjustStockModal({
                 {t.inventory.sizeLabel}
               </label>
               <select
-                value={size}
+                value={safeSize}
                 onChange={(e) => setSize(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
               >
@@ -1123,8 +1351,9 @@ function AdjustStockModal({
               className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
             />
             <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-              {t.inventory.newBalancePrefix} {size}:{" "}
-              {Math.max(0, currentQty + (isOutgoing ? -(Number(qty) || 0) : Number(qty) || 0))}
+              {safeSize
+                ? `${t.inventory.newBalancePrefix} ${safeSize}: ${Math.max(0, currentQty + (isOutgoing ? -numericQty : numericQty))}`
+                : (lang === "bn" ? "??? ???? ????????? ????" : "No size rows available for this SKU.")}
             </p>
           </div>
 
@@ -1150,7 +1379,8 @@ function AdjustStockModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+              disabled={!safeSize}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] disabled:opacity-50 cursor-pointer"
             >
               {t.inventory.applyAdj}
             </button>
@@ -1175,31 +1405,34 @@ function PurchaseOrderModal({
   const { t } = useI18n();
   const [garmentId, setGarmentId] = useState(inventory[0]?.id || "");
   const garment = inventory.find((g) => g.id === garmentId) || inventory[0];
-  const [size, setSize] = useState(Object.keys(garment?.sizes || { Free: 0 })[0] || "Free");
+  const garmentSizeKeys = Object.keys(garment?.sizes || {});
+  const [size, setSize] = useState(garmentSizeKeys[0] || "");
   const [quantity, setQuantity] = useState("10");
   const [notes, setNotes] = useState("");
 
-  const supplier = suppliers.find((s) => s.id === garment?.supplierId) || suppliers[0];
+  const mappedSupplier = suppliers.find((s) => s.id === garment?.supplierId);
+  const supplier = mappedSupplier || (!garment?.supplierId ? suppliers[0] : undefined);
+  const safeSize = garment && garmentSizeKeys.includes(size) ? size : (garmentSizeKeys[0] || "");
+  const qty = Math.max(1, Math.round(Number(quantity) || 1));
 
   const handleGarmentChange = (id: string) => {
     setGarmentId(id);
     const next = inventory.find((g) => g.id === id);
     if (next) {
-      setSize(Object.keys(next.sizes)[0] || "Free");
+      setSize(Object.keys(next.sizes)[0] || "");
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!garment || !supplier) return;
-    const qty = Math.max(1, Math.round(Number(quantity) || 1));
+    if (!garment || !supplier || !safeSize) return;
     onSubmit({
       supplierId: supplier.id,
       supplierName: supplier.name,
       garmentId: garment.id,
       sku: garment.sku,
       garmentName: garment.name,
-      size,
+      size: safeSize,
       quantity: qty,
       unitCost: garment.costPrice,
       totalCost: Number((qty * garment.costPrice).toFixed(2)),
@@ -1247,15 +1480,19 @@ function PurchaseOrderModal({
                 {t.inventory.sizeLabel}
               </label>
               <select
-                value={size}
+                value={safeSize}
                 onChange={(e) => setSize(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1E3A5F]"
               >
-                {Object.keys(garment?.sizes || { Free: 0 }).map((s) => (
-                  <option key={s} value={s}>
-                    {s} ({garment?.sizes[s] ?? 0})
-                  </option>
-                ))}
+                {garmentSizeKeys.length === 0 ? (
+                  <option value="">No sizes</option>
+                ) : (
+                  garmentSizeKeys.map((s) => (
+                    <option key={s} value={s}>
+                      {s} ({garment?.sizes[s] ?? 0})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div>
@@ -1273,10 +1510,19 @@ function PurchaseOrderModal({
           </div>
 
           <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 font-mono tabular-nums">
-            {t.inventory.supplier}: {supplier?.name} · {t.inventory.unitLabel}{" "}
+            {t.inventory.supplier}: {supplier?.name || "—"} · {t.inventory.unitLabel}{" "}
             {formatCurrency(garment?.costPrice || 0)} · {t.inventory.estTotal}{" "}
-            {formatCurrency((Number(quantity) || 0) * (garment?.costPrice || 0))}
+            {formatCurrency(qty * (garment?.costPrice || 0))}
           </div>
+          {(!garment || !supplier || !safeSize) && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              {!garment
+                ? "Add a garment SKU before creating a purchase order."
+                : !supplier
+                ? "Add/select a supplier before creating a purchase order."
+                : "Selected garment has no size rows. Add sizes before ordering."}
+            </p>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -1300,7 +1546,8 @@ function PurchaseOrderModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] cursor-pointer"
+              disabled={!garment || !supplier || !safeSize}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] disabled:opacity-50 cursor-pointer"
             >
               {t.inventory.issuePo}
             </button>
