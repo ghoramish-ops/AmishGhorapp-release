@@ -22,6 +22,9 @@ export const TRANSLATIONS = {
       employees: "Employees",
       payroll: "Payroll",
       inventory: "Inventory",
+      sales: "Sales / Orders",
+      expenses: "Expenses",
+      customers: "Customers & Fit",
       agent: "Business Assistant",
     },
     sidebar: {
@@ -356,6 +359,9 @@ export const TRANSLATIONS = {
       employees: "কর্মচারী",
       payroll: "বেতন-ভাতা",
       inventory: "পণ্য মজুদ",
+      sales: "বিক্রয়/অর্ডার",
+      expenses: "খরচ ও ক্যাশ",
+      customers: "গ্রাহক ও মাপ",
       agent: "বিজনেস অ্যাসিস্ট্যান্ট",
     },
     sidebar: {

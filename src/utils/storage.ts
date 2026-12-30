@@ -122,6 +122,7 @@ export function parseShopStateBackup(raw: string): ShopState | null {
       customers: Array.isArray(parsed.customers) ? (parsed.customers as ShopState["customers"]) : [],
       sales: Array.isArray(parsed.sales) ? (parsed.sales as ShopState["sales"]) : [],
       orders: Array.isArray(parsed.orders) ? (parsed.orders as ShopState["orders"]) : [],
+      expenses: Array.isArray(parsed.expenses) ? (parsed.expenses as ShopState["expenses"]) : [],
     };
   } catch {
     return null;

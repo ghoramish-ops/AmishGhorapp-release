@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", "SolaimanLipi", "Vrinda", sans-serif;
-  --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", "SolaimanLipi", "Vrinda", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Sans Bengali", monospace;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Noto Sans Bengali", "Segoe UI", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans Bengali", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Sans Bengali", monospace;
 
   --color-ink-950: #0F172A;
   --color-ink-900: #162235;
   --color-accent: #1E3A5F;
   --color-accent-hover: #162C49;
-  --color-canvas: #F6F7F9;
+  --color-canvas: #F5F6F8;
 }
 
 @layer base {
@@ -20,6 +20,7 @@
     color: #0F172A;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   h1, h2, h3, h4 {
@@ -29,6 +30,99 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Apple-inspired spring motion & surface utilities */
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-view-enter {
+  animation: viewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-enter {
+  animation: modalEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-backdrop-fade {
+  animation: backdropFade 160ms ease-out both;
+}
+
+.animate-toast-enter {
+  animation: toastSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.apple-surface {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+}
+
+.apple-surface-interactive:hover {
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}
+
+.apple-press {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.apple-press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-view-enter,
+  .animate-modal-enter,
+  .animate-backdrop-fade,
+  .animate-toast-enter {
+    animation: none !important;
+  }
+  .apple-surface,
+  .apple-press {
+    transition: none !important;
+  }
 }
 
 /* Smooth crisp scrollbar */

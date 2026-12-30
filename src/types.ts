@@ -129,6 +129,18 @@ export interface PurchaseOrder {
   receivedQuantity?: number;
 }
 
+export interface CustomerMeasurements {
+  chest?: number;
+  waist?: number;
+  sleeve?: number;
+  length?: number;
+  shoulders?: number;
+  collar?: number;
+  hip?: number;
+  fitPreference?: "Slim" | "Regular" | "Relaxed";
+  notes?: string;
+}
+
 export interface Customer {
   id: string;
   name: string;
@@ -137,6 +149,28 @@ export interface Customer {
   address?: string;
   notes?: string;
   createdAt: string;
+  measurements?: CustomerMeasurements;
+}
+
+export type ExpenseCategory =
+  | "Rent"
+  | "Utilities"
+  | "Supplier"
+  | "Tea & Refreshment"
+  | "Packaging & Bags"
+  | "Transport"
+  | "Maintenance"
+  | "Other";
+
+export interface ExpenseRecord {
+  id: string;
+  date: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  paidBy: string;
+  paymentMethod: PaymentMethod;
+  notes?: string;
 }
 
 export interface SaleLine {
@@ -219,6 +253,15 @@ export interface ShopState {
   customers?: Customer[];
   sales?: SaleRecord[];
   orders?: OrderRecord[];
+  expenses?: ExpenseRecord[];
 }
 
-export type AppView = "overview" | "employees" | "payroll" | "inventory" | "agent" | "sales";
+export type AppView =
+  | "overview"
+  | "employees"
+  | "payroll"
+  | "inventory"
+  | "agent"
+  | "sales"
+  | "expenses"
+  | "customers";

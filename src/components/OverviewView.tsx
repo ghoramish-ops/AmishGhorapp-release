@@ -89,6 +89,23 @@ export function OverviewView({
   const recordedSalesDiscount = recordedSales.reduce((s, r) => s + (r.discountAmount || 0), 0);
   const recordedOrders = state.orders || [];
   const pendingOrders = recordedOrders.filter((o) => o.status === "Pending" || o.status === "Processing" || o.status === "Ready");
+  const expenses = state.expenses || [];
+  const totalExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+  const paidPayrollNet = periodPayroll
+    .filter((p) => p.status === "Paid")
+    .reduce((s, p) => s + (p.netPay || 0), 0);
+  const netCashflow = recordedSalesTotal - totalExpenses - paidPayrollNet;
+
+  const paymentChannels = new Map<string, { count: number; total: number }>();
+  for (const s of recordedSales) {
+    const method = s.paymentMethod || "Cash";
+    const cur = paymentChannels.get(method) || { count: 0, total: 0 };
+    cur.count += 1;
+    cur.total += s.total || 0;
+    paymentChannels.set(method, cur);
+  }
+  const channelList = [...paymentChannels.entries()].sort((a, b) => b[1].total - a[1].total);
+  const maxChannelTotal = Math.max(1, ...channelList.map(([, v]) => v.total));
 
   // Real sales signals from recorded stock movements (no fabricated prices)
   const saleMovements = state.movements.filter((m) => m.type === "Sale");
@@ -161,7 +178,7 @@ export function OverviewView({
   return (
     <div className="space-y-6">
       {/* Studio Overview Banner */}
-      <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="relative overflow-hidden rounded-2xl apple-surface">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="lg:col-span-7 p-6 lg:p-8 flex flex-col justify-between">
             <div>
@@ -180,7 +197,7 @@ export function OverviewView({
                 <button
                   type="button"
                   onClick={() => onNavigate("agent")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] transition-colors apple-press whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {t.overview.openAgentBtn}
                   <ArrowRight className="w-4 h-4" />
@@ -189,7 +206,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onOpenQuickSale}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1E3A5F] bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1E3A5F] bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors apple-press whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
                 {t.overview.quickSaleBtn}
@@ -197,7 +214,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onNavigate("payroll")}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors apple-press whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {t.overview.reviewPayrollBtn}
               </button>
@@ -217,7 +234,7 @@ export function OverviewView({
       </div>
 
       {/* 4-Column Flat KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200 overflow-hidden">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 apple-surface rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden">
         <button
           type="button"
           onClick={() => onNavigate("employees")}
@@ -280,7 +297,7 @@ export function OverviewView({
       </div>
 
       {/* Recorded business metrics (real data only) */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="apple-surface rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
           <h3 className="text-base font-semibold text-slate-900">
             {L("Business snapshot (recorded data)", "ব্যবসার সারসংক্ষেপ (রেকর্ডকৃত তথ্য)")}
@@ -344,7 +361,12 @@ export function OverviewView({
               {formatCurrency(totalPayrollNet, state.currency)}
             </div>
             <div className="mt-1.5 text-xs text-slate-600">
-              {L("No other expense records in system", "সিস্টেমে অন্য কোনো খরচের রেকর্ড নেই")} · {state.currentPeriod}
+              {expenses.length > 0
+                ? L(
+                    `Recorded expenses: ${formatCurrency(totalExpenses, state.currency)} (${expenses.length})`,
+                    `রেকর্ডকৃত খরচ: ${formatCurrency(totalExpenses, state.currency)} (${expenses.length})`
+                  )
+                : L("No other expense records in system", "সিস্টেমে অন্য কোনো খরচের রেকর্ড নেই")} · {state.currentPeriod}
             </div>
           </div>
         </div>
@@ -615,6 +637,127 @@ export function OverviewView({
             <span>{L("Open PO value", "খোলা PO মূল্য")}</span>
             <span className="font-mono font-medium text-slate-900">{formatCurrency(openPOValue, state.currency)}</span>
           </div>
+        </section>
+      </div>
+
+      {/* Net Cashflow & Payment Channels */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-7 apple-surface rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                {L("Cashflow & Operating Expenses", "ক্যাশফ্লো ও পরিচালন ব্যয়")}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {L(
+                  "Completed POS revenue minus recorded shop expenses and paid payroll.",
+                  "সম্পন্ন POS বিক্রয় থেকে রেকর্ডকৃত খরচ এবং পরিশোধিত বেতন বাদ দিয়ে নেট ব্যালেন্স।"
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate("expenses")}
+                className="px-3 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-lg apple-press cursor-pointer"
+              >
+                {L("Manage Expenses", "খরচ দেখুন")}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("customers")}
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg apple-press cursor-pointer"
+              >
+                {L("Tailor Fit CRM", "গ্রাহক ও মাপ")}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div className="text-[11px] font-medium text-slate-500">
+                {L("POS Sales Inflow", "বিক্রয় আয়")}
+              </div>
+              <div className="mt-1 text-base font-semibold font-mono tabular-nums text-emerald-700">
+                {formatCurrency(recordedSalesTotal, state.currency)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div className="text-[11px] font-medium text-slate-500">
+                {L("Shop Expenses", "দোকান খরচ")}
+              </div>
+              <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900">
+                {formatCurrency(totalExpenses, state.currency)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div className="text-[11px] font-medium text-slate-500">
+                {L("Paid Payroll", "পরিশোধিত বেতন")}
+              </div>
+              <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900">
+                {formatCurrency(paidPayrollNet, state.currency)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70">
+              <div className="text-[11px] font-medium text-slate-500">
+                {L("Net Cashflow", "নেট ক্যাশফ্লো")}
+              </div>
+              <div
+                className={`mt-1 text-base font-semibold font-mono tabular-nums ${
+                  netCashflow >= 0 ? "text-emerald-700" : "text-red-700"
+                }`}
+              >
+                {formatCurrency(netCashflow, state.currency)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="lg:col-span-5 apple-surface rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                {L("Payment Channels (POS)", "পেমেন্ট মাধ্যম (POS)")}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {L("Breakdown across completed invoices", "সম্পন্ন ইনভয়েসের পেমেন্ট বিভাজন")}
+              </p>
+            </div>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              {recordedSales.length} {L("tx", "লেনদেন")}
+            </span>
+          </div>
+
+          {channelList.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4">
+              {L("No completed POS sales recorded yet.", "এখনো কোনো POS বিক্রয় রেকর্ড নেই।")}
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {channelList.map(([method, stat]) => {
+                const pct = Math.round((stat.total / maxChannelTotal) * 100);
+                return (
+                  <div key={method}>
+                    <div className="flex items-baseline justify-between text-xs mb-1">
+                      <span className="font-medium text-slate-800">
+                        {method}{" "}
+                        <span className="text-slate-400 font-normal">· {stat.count}</span>
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-700">
+                        {formatCurrency(stat.total, state.currency)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#1E3A5F] rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     </div>

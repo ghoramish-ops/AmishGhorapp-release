@@ -11,8 +11,10 @@ import {
   Menu,
   Package,
   Plus,
-  ReceiptText,
+  Receipt,
   RotateCcw,
+  Ruler,
+  Search,
   ShoppingCart,
   SlidersHorizontal,
   Upload,
@@ -25,7 +27,9 @@ import {
   AssistantSettings,
   AttendanceStatus,
   ChatMessage,
+  Customer,
   Employee,
+  ExpenseRecord,
   GarmentItem,
   PayrollRecord,
   PayrollStatus,
@@ -35,7 +39,7 @@ import {
   StockMovementType,
   Supplier,
 } from "./types";
-import { I18nContext, Language, TRANSLATIONS } from "./i18n/translations";
+import { I18nContext, Language, TRANSLATIONS, useI18n } from "./i18n/translations";
 import {
   clearChatHistoryStorage,
   computePayrollEntry,
@@ -61,6 +65,10 @@ import { PayrollView } from "./components/PayrollView";
 import { InventoryView } from "./components/InventoryView";
 import { AgentView } from "./components/AgentView";
 import { SalesView } from "./components/SalesView";
+import { ExpensesView } from "./components/ExpensesView";
+import { CustomersView } from "./components/CustomersView";
+import { PageDashboardStrip } from "./components/PageDashboardStrip";
+import { CommandPalette } from "./components/CommandPalette";
 
 export default function App() {
   const [state, setState] = useState<ShopState>(() => loadShopState());
@@ -76,6 +84,8 @@ export default function App() {
   const [showQuickSale, setShowQuickSale] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [dashboardCollapsed, setDashboardCollapsed] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadChatHistory());
   const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(() =>
@@ -95,6 +105,17 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     saveShopState(state);
@@ -124,7 +145,9 @@ export default function App() {
     { id: "employees", label: t.nav.employees, icon: Users },
     { id: "payroll", label: t.nav.payroll, icon: Wallet },
     { id: "inventory", label: t.nav.inventory, icon: Package },
-    { id: "sales", label: lang === "bn" ? "বিক্রয়/অর্ডার" : "Sales / Orders", icon: ShoppingCart },
+    { id: "sales", label: t.nav.sales, icon: ShoppingCart },
+    { id: "expenses", label: t.nav.expenses, icon: Receipt },
+    { id: "customers", label: t.nav.customers, icon: Ruler },
     ...(assistantSettings.enabled
       ? [{ id: "agent" as AppView, label: t.nav.agent, icon: Bot }]
       : []),
@@ -607,14 +630,63 @@ export default function App() {
     showToast(lang === "bn" ? "বিক্রয় রিটার্ন হয়েছে এবং স্টক ফেরত যোগ হয়েছে" : "Sale returned and stock restored");
   };
 
-  const handleSaveCustomer = (input: { id?: string; name: string; phone: string; email?: string; address?: string; notes?: string }) => {
+  const handleSaveCustomer = (input: Omit<Customer, "id" | "createdAt"> & { id?: string }) => {
     const now = new Date().toISOString();
     setState((prev) => {
       const customers = prev.customers || [];
-      if (input.id) return { ...prev, customers: customers.map(c => c.id === input.id ? { ...c, ...input } as any : c) };
-      return { ...prev, customers: [{ id: `cust-${Date.now()}`, createdAt: now, name: input.name, phone: input.phone, email: input.email, address: input.address, notes: input.notes }, ...customers] };
+      if (input.id) {
+        return {
+          ...prev,
+          customers: customers.map((c) => (c.id === input.id ? { ...c, ...input } : c)),
+        };
+      }
+      const nextCustomer: Customer = {
+        id: `cust-${Date.now()}`,
+        createdAt: now,
+        name: input.name,
+        phone: input.phone,
+        email: input.email,
+        address: input.address,
+        notes: input.notes,
+        measurements: input.measurements,
+      };
+      return { ...prev, customers: [nextCustomer, ...customers] };
     });
     showToast(lang === "bn" ? "গ্রাহক সংরক্ষিত" : "Customer saved");
+  };
+
+  const handleDeleteCustomer = (id: string) => {
+    const target = (state.customers || []).find((c) => c.id === id);
+    setState((prev) => ({
+      ...prev,
+      customers: (prev.customers || []).filter((c) => c.id !== id),
+    }));
+    if (target) {
+      showToast(
+        lang === "bn"
+          ? `গ্রাহক মুছে ফেলা হয়েছে: ${target.name}`
+          : `Removed customer: ${target.name}`
+      );
+    }
+  };
+
+  const handleSaveExpense = (expense: ExpenseRecord, isNew: boolean) => {
+    setState((prev) => {
+      const existing = prev.expenses || [];
+      const next = isNew
+        ? [expense, ...existing]
+        : existing.map((e) => (e.id === expense.id ? expense : e));
+      return { ...prev, expenses: next };
+    });
+    showToast(lang === "bn" ? "খরচের হিসাব সংরক্ষিত" : "Expense saved");
+  };
+
+  const handleDeleteExpense = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      expenses: (prev.expenses || []).filter((e) => e.id !== id),
+    }));
+    showToast(lang === "bn" ? "খরচ মুছে ফেলা হয়েছে" : "Expense deleted");
   };
 
   const handleSaveOrder = (input: { customerId?: string; customerName: string; channel: "In-Store" | "Online"; status: any; items: any[]; total: number; note?: string }) => {
@@ -779,10 +851,10 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowAddEmployee(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
         >
-          <Plus className="w-3.5 h-3.5" />
-          {t.header.addEmployee}
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{t.header.addEmployee}</span>
         </button>
       );
     }
@@ -791,10 +863,10 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowAddGarment(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
         >
-          <Plus className="w-3.5 h-3.5" />
-          {t.header.addGarment}
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{t.header.addGarment}</span>
         </button>
       );
     }
@@ -803,9 +875,9 @@ export default function App() {
         <button
           type="button"
           onClick={() => handleRecalculatePeriod(state.currentPeriod)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-lg hover:bg-[#162C49] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium text-white bg-[#1E3A5F] rounded-xl hover:bg-[#162C49] apple-press whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] sm:max-w-none"
         >
-          {t.header.runPayrollSync}
+          <span className="truncate">{t.header.runPayrollSync}</span>
         </button>
       );
     }
@@ -814,30 +886,30 @@ export default function App() {
 
   return (
     <I18nContext.Provider value={{ lang, setLang, t }}>
-      <div className="min-h-screen bg-[#F6F7F9] flex text-slate-900">
+      <div className="min-h-screen bg-[#F5F5F7] flex text-slate-900">
         {/* Mobile Sidebar Backdrop */}
         {mobileMenuOpen && (
           <div
-            className="fixed inset-0 z-30 bg-slate-900/35 lg:hidden no-print"
+            className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-xs lg:hidden no-print animate-backdrop-fade"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
 
         {/* Left Workspace Sidebar */}
         <aside
-          className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-60 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 ${
+          className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-60 bg-white/95 backdrop-blur-xl border-r border-slate-200/80 flex flex-col justify-between transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
         >
           <div>
-            <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
+            <div className="h-14 lg:h-16 px-5 border-b border-slate-200/80 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => {
                   setActiveView("overview");
                   setMobileMenuOpen(false);
                 }}
-                className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+                className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer apple-press"
               >
                 {t.brandName}
               </button>
@@ -845,7 +917,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label={t.sidebar.closeNav}
-                className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900"
+                className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -863,14 +935,14 @@ export default function App() {
                       setActiveView(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer apple-press ${
                       active
-                        ? "bg-[#1E3A5F] text-white"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        ? "bg-[#1E3A5F] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900"
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </button>
                 );
               })}
@@ -878,14 +950,14 @@ export default function App() {
           </div>
 
           {/* Shop Settings & Local Storage Backup Controls */}
-          <div className="p-4 border-t border-slate-200 space-y-2.5">
+          <div className="p-4 border-t border-slate-200/80 space-y-2.5">
             <button
               type="button"
               onClick={() => {
                 setShowSettings(true);
                 setMobileMenuOpen(false);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl transition-colors apple-press cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {t.sidebar.shopSettings}
@@ -898,7 +970,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleBackupJson}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg apple-press cursor-pointer"
               >
                 <DatabaseBackup className="w-3.5 h-3.5" />
                 {t.sidebar.save}
@@ -906,7 +978,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg apple-press cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
                 {t.sidebar.load}
@@ -922,7 +994,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowResetConfirm(true)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-md cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-lg cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
               {t.sidebar.resetSample}
@@ -932,13 +1004,13 @@ export default function App() {
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="no-print sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="no-print sticky top-0 z-20 h-14 lg:h-16 bg-white/85 backdrop-blur-xl border-b border-slate-200/80 px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label={t.sidebar.openNav}
-                className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md"
+                className="lg:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg apple-press shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -947,131 +1019,216 @@ export default function App() {
                   {state.shopName}
                 </span>
                 <span className="text-slate-300 hidden sm:inline">/</span>
-                <h1 className="font-semibold text-slate-900 whitespace-nowrap shrink-0">
+                <h1 className="font-semibold text-slate-900 truncate">
                   {currentNavLabel}
                 </h1>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                aria-label={lang === "bn" ? "দ্রুত অনুসন্ধান" : "Quick search"}
+                className="inline-flex items-center gap-2 p-2 sm:px-3 sm:py-1.5 text-xs text-slate-600 bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200/80 rounded-xl transition-colors apple-press cursor-pointer shrink-0"
+              >
+                <Search className="w-3.5 h-3.5 text-slate-500" />
+                <span className="hidden md:inline text-slate-500">
+                  {lang === "bn" ? "খুঁজুন" : "Quick search"}
+                </span>
+                <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 rounded text-slate-500">
+                  ⌘K
+                </kbd>
+              </button>
+
+              {/* Apple-style Segmented Bangla / English Toggle preserving checkbox semantics */}
+              <label
+                className="relative inline-grid grid-cols-2 items-center p-0.5 bg-slate-200/75 rounded-xl border border-slate-200/60 cursor-pointer select-none shrink-0"
+                title={lang === "bn" ? "Switch to English" : "বাংলা ভাষায় পরিবর্তন করুন"}
+              >
                 <input
                   type="checkbox"
                   checked={lang === "bn"}
                   onChange={(e) => setLang(e.target.checked ? "bn" : "en")}
-                  className="w-3.5 h-3.5 accent-[#1E3A5F] rounded cursor-pointer"
+                  aria-label="বাংলা"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
                 />
-                <span>বাংলা</span>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] bg-white rounded-[10px] shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    lang === "bn" ? "translate-x-full" : "translate-x-0"
+                  }`}
+                />
+                <span
+                  className={`relative z-10 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-center transition-colors ${
+                    lang === "en" ? "text-slate-900" : "text-slate-500"
+                  }`}
+                >
+                  EN
+                </span>
+                <span
+                  className={`relative z-10 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-center transition-colors ${
+                    lang === "bn" ? "text-slate-900" : "text-slate-500"
+                  }`}
+                >
+                  বাংলা
+                </span>
               </label>
 
               {renderPrimaryHeaderAction()}
             </div>
           </header>
 
-          <main className="flex-1 p-4 lg:p-8 max-w-[1360px] w-full mx-auto">
-            {activeView === "overview" && (
-              <OverviewView
-                state={state}
-                assistantEnabled={assistantSettings.enabled}
-                onNavigate={setActiveView}
-                onOpenQuickSale={() => setShowQuickSale(true)}
-                onQuickRestock={(item) => {
-                  setAdjustingGarment(item);
-                  setActiveView("inventory");
-                }}
-              />
-            )}
+          <main className="flex-1 p-3 sm:p-4 lg:p-8 max-w-[1360px] w-full mx-auto space-y-5">
+            <PageDashboardStrip
+              state={state}
+              activeView={activeView}
+              collapsed={dashboardCollapsed}
+              onToggleCollapse={() => setDashboardCollapsed((v) => !v)}
+              onNavigate={setActiveView}
+            />
 
-            {activeView === "employees" && (
-              <EmployeesView
-                employees={state.employees}
-                currency={state.currency}
-                showAddModal={showAddEmployee}
-                onCloseAddModal={() => setShowAddEmployee(false)}
-                onOpenAddModal={() => setShowAddEmployee(true)}
-                onSaveEmployee={handleSaveEmployee}
-                onDeleteEmployee={handleDeleteEmployee}
-                onUpdateAttendance={handleUpdateAttendance}
-                onMarkAllPresent={handleMarkAllPresent}
-                onUpdateWorkStats={handleUpdateWorkStats}
-              />
-            )}
+            <div key={activeView} className="animate-view-enter">
+              {activeView === "overview" && (
+                <OverviewView
+                  state={state}
+                  assistantEnabled={assistantSettings.enabled}
+                  onNavigate={setActiveView}
+                  onOpenQuickSale={() => setShowQuickSale(true)}
+                  onQuickRestock={(item) => {
+                    setAdjustingGarment(item);
+                    setActiveView("inventory");
+                  }}
+                />
+              )}
 
-            {activeView === "payroll" && (
-              <PayrollView
-                shopName={state.shopName}
-                location={state.location}
-                currency={state.currency}
-                currentPeriod={state.currentPeriod}
-                employees={state.employees}
-                payroll={state.payroll}
-                onChangePeriod={(period) =>
-                  setState((prev) => ({ ...prev, currentPeriod: period }))
-                }
-                onRecalculatePeriod={handleRecalculatePeriod}
-                onUpdateRecord={handleUpdatePayrollRecord}
-                onBulkStatus={handleBulkPayrollStatus}
-              />
-            )}
+              {activeView === "employees" && (
+                <EmployeesView
+                  employees={state.employees}
+                  currency={state.currency}
+                  showAddModal={showAddEmployee}
+                  onCloseAddModal={() => setShowAddEmployee(false)}
+                  onOpenAddModal={() => setShowAddEmployee(true)}
+                  onSaveEmployee={handleSaveEmployee}
+                  onDeleteEmployee={handleDeleteEmployee}
+                  onUpdateAttendance={handleUpdateAttendance}
+                  onMarkAllPresent={handleMarkAllPresent}
+                  onUpdateWorkStats={handleUpdateWorkStats}
+                />
+              )}
 
-            {activeView === "inventory" && (
-              <InventoryView
-                currency={state.currency}
-                inventory={state.inventory}
-                movements={state.movements}
-                suppliers={state.suppliers}
-                purchaseOrders={state.purchaseOrders}
-                showAddModal={showAddGarment}
-                adjustingTarget={adjustingGarment}
-                onOpenAddModal={() => setShowAddGarment(true)}
-                onCloseAddModal={() => setShowAddGarment(false)}
-                onSetAdjustingTarget={setAdjustingGarment}
-                onSaveGarment={handleSaveGarment}
-                onDeleteGarment={handleDeleteGarment}
-                onAdjustStock={handleAdjustStock}
-                onCreatePO={handleCreatePO}
-                onReceivePO={handleReceivePO}
-                onDeletePO={handleDeletePO}
-                onSaveSupplier={handleSaveSupplier}
-              />
-            )}
+              {activeView === "payroll" && (
+                <PayrollView
+                  shopName={state.shopName}
+                  location={state.location}
+                  currency={state.currency}
+                  currentPeriod={state.currentPeriod}
+                  employees={state.employees}
+                  payroll={state.payroll}
+                  onChangePeriod={(period) =>
+                    setState((prev) => ({ ...prev, currentPeriod: period }))
+                  }
+                  onRecalculatePeriod={handleRecalculatePeriod}
+                  onUpdateRecord={handleUpdatePayrollRecord}
+                  onBulkStatus={handleBulkPayrollStatus}
+                />
+              )}
 
-            {activeView === "sales" && (
-              <SalesView
-                currency={state.currency}
-                inventory={state.inventory}
-                customers={state.customers || []}
-                sales={state.sales || []}
-                orders={state.orders || []}
-                onRecordSale={handleRecordSale}
-                onReturnSale={handleReturnSale}
-                onSaveCustomer={handleSaveCustomer}
-                onSaveOrder={handleSaveOrder}
-                onUpdateOrderStatus={handleUpdateOrderStatus}
-              />
-            )}
+              {activeView === "inventory" && (
+                <InventoryView
+                  shopName={state.shopName}
+                  currency={state.currency}
+                  inventory={state.inventory}
+                  movements={state.movements}
+                  suppliers={state.suppliers}
+                  purchaseOrders={state.purchaseOrders}
+                  showAddModal={showAddGarment}
+                  adjustingTarget={adjustingGarment}
+                  onOpenAddModal={() => setShowAddGarment(true)}
+                  onCloseAddModal={() => setShowAddGarment(false)}
+                  onSetAdjustingTarget={setAdjustingGarment}
+                  onSaveGarment={handleSaveGarment}
+                  onDeleteGarment={handleDeleteGarment}
+                  onAdjustStock={handleAdjustStock}
+                  onCreatePO={handleCreatePO}
+                  onReceivePO={handleReceivePO}
+                  onDeletePO={handleDeletePO}
+                  onSaveSupplier={handleSaveSupplier}
+                />
+              )}
 
-            {activeView === "agent" && (
-              <AgentView
-                state={state}
-                messages={messages}
-                assistantSettings={assistantSettings}
-                onUpdateAssistantSettings={(next) => {
-                  setAssistantSettings(next);
-                  showToast(t.toasts.savedSettings);
-                }}
-                onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
-                onApplyAction={handleApplyAgentAction}
-                onDismissAction={handleDismissAgentAction}
-                onClearChat={() => {
-                  setMessages([]);
-                  clearChatHistoryStorage();
-                }}
-                onDownloadStandaloneHtml={handleDownloadStandaloneHtml}
-              />
-            )}
+              {activeView === "sales" && (
+                <SalesView
+                  currency={state.currency}
+                  inventory={state.inventory}
+                  customers={state.customers || []}
+                  sales={state.sales || []}
+                  orders={state.orders || []}
+                  onRecordSale={handleRecordSale}
+                  onReturnSale={handleReturnSale}
+                  onSaveCustomer={handleSaveCustomer}
+                  onSaveOrder={handleSaveOrder}
+                  onUpdateOrderStatus={handleUpdateOrderStatus}
+                />
+              )}
+
+              {activeView === "expenses" && (
+                <ExpensesView
+                  currency={state.currency}
+                  expenses={state.expenses || []}
+                  onSaveExpense={handleSaveExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                />
+              )}
+
+              {activeView === "customers" && (
+                <CustomersView
+                  shopName={state.shopName}
+                  currency={state.currency}
+                  customers={state.customers || []}
+                  sales={state.sales || []}
+                  orders={state.orders || []}
+                  onSaveCustomer={handleSaveCustomer}
+                  onDeleteCustomer={handleDeleteCustomer}
+                />
+              )}
+
+              {activeView === "agent" && (
+                <AgentView
+                  state={state}
+                  messages={messages}
+                  assistantSettings={assistantSettings}
+                  onUpdateAssistantSettings={(next) => {
+                    setAssistantSettings(next);
+                    showToast(t.toasts.savedSettings);
+                  }}
+                  onAddMessage={(msg) => setMessages((prev) => [...prev, msg])}
+                  onApplyAction={handleApplyAgentAction}
+                  onDismissAction={handleDismissAgentAction}
+                  onClearChat={() => {
+                    setMessages([]);
+                    clearChatHistoryStorage();
+                  }}
+                  onDownloadStandaloneHtml={handleDownloadStandaloneHtml}
+                />
+              )}
+            </div>
           </main>
         </div>
+
+        {/* Apple Spotlight-style Command Palette */}
+        <CommandPalette
+          open={commandPaletteOpen}
+          state={state}
+          assistantEnabled={assistantSettings.enabled}
+          onClose={() => setCommandPaletteOpen(false)}
+          onNavigate={setActiveView}
+          onToggleLanguage={setLang}
+          onOpenQuickSale={() => setShowQuickSale(true)}
+          onOpenAddEmployee={() => setShowAddEmployee(true)}
+          onOpenAddGarment={() => setShowAddGarment(true)}
+          onExportBackup={handleBackupJson}
+        />
 
         {/* Quick Floor Sale Modal */}
         {showQuickSale && (
@@ -1106,8 +1263,8 @@ export default function App() {
 
         {/* Safe Reset Confirmation Modal */}
         {showResetConfirm && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+            <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 animate-modal-enter">
               <h3 className="text-base font-semibold text-slate-900">
                 {t.settings.resetConfirmTitle}
               </h3>
@@ -1116,14 +1273,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
                 >
                   {t.employees.cancel}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmResetDemo}
-                  className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-xl hover:bg-red-800 cursor-pointer"
                 >
                   {t.settings.resetConfirmBtn}
                 </button>
@@ -1136,7 +1293,7 @@ export default function App() {
         {toast && (
           <div
             role="status"
-            className="no-print fixed bottom-5 right-5 z-50 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg shadow-lg"
+            className="no-print fixed bottom-5 right-5 z-50 px-4 py-2.5 text-xs font-medium text-white bg-slate-900/95 backdrop-blur-md rounded-xl shadow-lg animate-toast-enter"
           >
             {toast}
           </div>
@@ -1157,7 +1314,7 @@ function QuickSaleModal({
   onClose: () => void;
   onSubmit: (garmentId: string, size: string, qty: number, note: string) => void;
 }) {
-  const t = TRANSLATIONS[loadLanguage()];
+  const { t } = useI18n();
   const [garmentId, setGarmentId] = useState(inventory[0]?.id || "");
   const garment = inventory.find((g) => g.id === garmentId) || inventory[0];
   const [size, setSize] = useState(Object.keys(garment?.sizes || { Free: 0 })[0] || "Free");
@@ -1182,8 +1339,8 @@ function QuickSaleModal({
   const avail = garment?.sizes[size] ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
@@ -1296,7 +1453,7 @@ function ShopSettingsModal({
   onClose: () => void;
   onSave: (updates: Partial<ShopState>, nextAssistant: AssistantSettings) => void;
 }) {
-  const t = TRANSLATIONS[loadLanguage()];
+  const { t } = useI18n();
   const [shopName, setShopName] = useState(state.shopName);
   const [location, setLocation] = useState(state.location);
   const [currency, setCurrency] = useState(state.currency);
@@ -1336,8 +1493,8 @@ function ShopSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">{t.settings.title}</h3>
           <button

@@ -7,9 +7,11 @@ import {
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
+import { BarcodeTagModal } from "./BarcodeTagModal";
 import {
   GarmentCategory,
   GarmentItem,
@@ -35,6 +37,7 @@ import {
 } from "../utils/storage";
 
 interface InventoryViewProps {
+  shopName?: string;
   currency: string;
   inventory: GarmentItem[];
   movements: StockMovement[];
@@ -78,6 +81,7 @@ const SIZE_PRESETS: Record<string, string[]> = {
 };
 
 export function InventoryView({
+  shopName = "AmishGhor IT",
   currency,
   inventory,
   movements,
@@ -102,6 +106,7 @@ export function InventoryView({
   const [categoryFilter, setCategoryFilter] = useState<"All" | GarmentCategory>("All");
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [editing, setEditing] = useState<GarmentItem | null>(null);
+  const [barcodeTarget, setBarcodeTarget] = useState<GarmentItem | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<GarmentItem | null>(null);
   const [confirmDeletePO, setConfirmDeletePO] = useState<PurchaseOrder | null>(null);
   const [showPOModal, setShowPOModal] = useState(false);
@@ -497,16 +502,25 @@ export function InventoryView({
                               <button
                                 type="button"
                                 onClick={() => onSetAdjustingTarget(item)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1E3A5F] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors apple-press cursor-pointer"
                               >
                                 <ArrowLeftRight className="w-3.5 h-3.5" />
                                 {t.inventory.stockBtn}
                               </button>
                               <button
                                 type="button"
+                                onClick={() => setBarcodeTarget(item)}
+                                aria-label={`Print barcode tag for ${item.name}`}
+                                title={lang === "bn" ? "ট্যাগ ও বারকোড প্রিন্ট" : "Print Hang Tag"}
+                                className="p-2 text-slate-500 hover:text-[#1E3A5F] hover:bg-slate-100 rounded-lg apple-press cursor-pointer"
+                              >
+                                <Tag className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setEditing(item)}
                                 aria-label={`Edit ${item.name}`}
-                                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg apple-press cursor-pointer"
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
@@ -514,7 +528,7 @@ export function InventoryView({
                                 type="button"
                                 onClick={() => setConfirmDelete(item)}
                                 aria-label={`Delete ${item.name}`}
-                                className="p-2 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                                className="p-2 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg apple-press cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -870,8 +884,8 @@ export function InventoryView({
 
       {/* Safe Delete Garment Modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 animate-modal-enter">
             <h3 className="text-base font-semibold text-slate-900">
               {t.inventory.confirmDeleteTitle}
             </h3>
@@ -885,7 +899,7 @@ export function InventoryView({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
               >
                 {t.employees.cancel}
               </button>
@@ -895,7 +909,7 @@ export function InventoryView({
                   onDeleteGarment(confirmDelete.id);
                   setConfirmDelete(null);
                 }}
-                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-xl hover:bg-red-800 cursor-pointer"
               >
                 {t.inventory.deleteBtn}
               </button>
@@ -906,8 +920,8 @@ export function InventoryView({
 
       {/* Safe Delete Purchase Order Modal */}
       {confirmDeletePO && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 animate-modal-enter">
             <h3 className="text-base font-semibold text-slate-900">
               {t.inventory.confirmDeletePoTitle}
             </h3>
@@ -921,7 +935,7 @@ export function InventoryView({
               <button
                 type="button"
                 onClick={() => setConfirmDeletePO(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
               >
                 {t.employees.cancel}
               </button>
@@ -931,7 +945,7 @@ export function InventoryView({
                   onDeletePO(confirmDeletePO.id);
                   setConfirmDeletePO(null);
                 }}
-                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-lg hover:bg-red-800 cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-white bg-red-700 rounded-xl hover:bg-red-800 cursor-pointer"
               >
                 {t.inventory.deleteBtn}
               </button>
@@ -948,6 +962,16 @@ export function InventoryView({
             onSaveSupplier(sup);
             setShowSupplierModal(false);
           }}
+        />
+      )}
+
+      {/* Garment Hang Tag & Barcode Modal */}
+      {barcodeTarget && (
+        <BarcodeTagModal
+          shopName={shopName}
+          currency={currency}
+          garment={barcodeTarget}
+          onClose={() => setBarcodeTarget(null)}
         />
       )}
     </div>
@@ -1018,8 +1042,8 @@ function GarmentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">
             {initial ? t.inventory.modalEditTitle : t.inventory.modalAddTitle}
@@ -1284,8 +1308,8 @@ function AdjustStockModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 className="text-base font-semibold text-slate-900">{t.inventory.adjustTitle}</h3>
@@ -1353,7 +1377,7 @@ function AdjustStockModal({
             <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
               {safeSize
                 ? `${t.inventory.newBalancePrefix} ${safeSize}: ${Math.max(0, currentQty + (isOutgoing ? -numericQty : numericQty))}`
-                : (lang === "bn" ? "??? ???? ????????? ????" : "No size rows available for this SKU.")}
+                : (lang === "bn" ? "এই SKU-তে কোনো সাইজ নেই।" : "No size rows available for this SKU.")}
             </p>
           </div>
 
@@ -1442,8 +1466,8 @@ function PurchaseOrderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">{t.inventory.createPoTitle}</h3>
           <button
@@ -1606,8 +1630,8 @@ function SupplierModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-fade">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl animate-modal-enter">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">
             {lang === "bn" ? "নতুন সাপ্লায়ার যোগ করুন" : "Add New Supplier"}
